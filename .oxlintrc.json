@@ -1,0 +1,8 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "ignorePatterns": ["src/gp-engine/**", "dist/**", "node_modules/**"],
+  "rules": {
+    "no-unused-vars": "error",
+    "no-undef": "off"
+  }
+}
