@@ -9,11 +9,18 @@ import {
   TECH_TILE_KO,
   formatRewardStringKo,
 } from "../data/gpKoDict";
+import {
+  BOOSTER_IMG,
+  FEDERATION_IMG,
+  getAnyTechImgUrl,
+  getPieceImageUrl,
+} from "../data/gpRealAssets";
 import { findCommand, getCurrentPlayer } from "../engine/gpSession";
 import { factionColor } from "../utils/hexGeometry";
 
 interface FactionBoardSheetProps {
   engine: Engine;
+  beginnerMode: boolean;
   onClose: () => void;
   onBurnPower: (amount: number) => void;
   onFreeAction: (cost: string, income: string) => void;
@@ -30,6 +37,7 @@ const BUILDING_LIST: Building[] = [
 
 export function FactionBoardSheet({
   engine,
+  beginnerMode,
   onClose,
   onBurnPower,
   onFreeAction,
@@ -42,6 +50,7 @@ export function FactionBoardSheet({
   const burnCmd = findCommand(engine, Command.BurnPower);
   const spendCmd = findCommand(engine, Command.Spend);
   const pdata = player.data;
+  const boosterImg = pdata.tiles.booster ? BOOSTER_IMG[pdata.tiles.booster] : undefined;
 
   return (
     <div className="gp-sheet-backdrop" onClick={onClose}>
@@ -97,6 +106,12 @@ export function FactionBoardSheet({
               <PowerBowl label="가이아" value={pdata.power.gaia} color="#34d399" />
             </div>
 
+            {beginnerMode && (
+              <div style={{ fontSize: 10, color: "#d8b4fe", lineHeight: 1.4 }}>
+                💡 <strong>3구역</strong> 토큰만 행동·자원 변환에 쓸 수 있어요! 급할 때는 <strong>파워 소각</strong>으로 2구역 2개 → 1개는 버리고 1개를 3구역으로 당겨옵니다.
+              </div>
+            )}
+
             {burnCmd && burnCmd.data.length > 0 && (
               <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                 <span style={{ fontSize: 11, color: "#fda4af", display: "inline-flex", alignItems: "center", gap: 3 }}>
@@ -141,7 +156,7 @@ export function FactionBoardSheet({
             </div>
           )}
 
-          {/* 건물 배치 현황 */}
+          {/* 건물 배치 현황 (실물 3D 피규어) */}
           <div className="gp-card" style={{ display: "flex", flexDirection: "column", gap: 7 }}>
             <div style={{ fontSize: 12, fontWeight: 800, color: "#f8fafc" }}>건물 배치 현황</div>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 6 }}>
@@ -158,16 +173,18 @@ export function FactionBoardSheet({
                       padding: "6px 7px",
                       display: "flex",
                       alignItems: "center",
-                      gap: 6,
+                      gap: 5,
                     }}
                   >
                     <img
-                      src={`./assets/buildings/${BUILDING_KO[b].svg}`}
+                      src={getPieceImageUrl(player.faction, b)}
                       alt={BUILDING_KO[b].short}
-                      style={{ width: 22, height: 22 }}
+                      style={{ width: 24, height: 24, objectFit: "contain", filter: "brightness(1.25)", flexShrink: 0 }}
                     />
-                    <div style={{ fontSize: 10 }}>
-                      <div style={{ color: "#cbd5e1", fontWeight: 700 }}>{BUILDING_KO[b].short}</div>
+                    <div style={{ fontSize: 9.5, minWidth: 0 }}>
+                      <div style={{ color: "#cbd5e1", fontWeight: 700, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                        {BUILDING_KO[b].short}
+                      </div>
                       <div style={{ color: "#7dd3fc", fontWeight: 800 }}>
                         {count} / {max}
                       </div>
@@ -178,15 +195,24 @@ export function FactionBoardSheet({
             </div>
           </div>
 
-          {/* 보유 부스터 / 기술 / 연방 토큰 */}
+          {/* 보유 부스터 / 기술 / 연방 토큰 (실물 PNG 포함) */}
           <div className="gp-card" style={{ display: "flex", flexDirection: "column", gap: 7 }}>
             <div style={{ fontSize: 12, fontWeight: 800, color: "#fcd34d" }}>보유 타일 & 토큰</div>
 
-            <div style={{ fontSize: 11, color: "#cbd5e1" }}>
-              <strong>라운드 부스터: </strong>
-              {pdata.tiles.booster
-                ? `${BOOSTER_KO[pdata.tiles.booster]?.title} (${BOOSTER_KO[pdata.tiles.booster]?.effect})`
-                : "없음"}
+            <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 11, color: "#cbd5e1" }}>
+              {boosterImg && (
+                <img
+                  src={boosterImg}
+                  alt="부스터"
+                  style={{ width: 24, height: 60, objectFit: "contain", borderRadius: 4, flexShrink: 0 }}
+                />
+              )}
+              <div>
+                <strong>라운드 부스터: </strong>
+                {pdata.tiles.booster
+                  ? `${BOOSTER_KO[pdata.tiles.booster]?.title} (${BOOSTER_KO[pdata.tiles.booster]?.effect})`
+                  : "없음"}
+              </div>
             </div>
 
             <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
@@ -199,13 +225,17 @@ export function FactionBoardSheet({
                 pdata.tiles.techs.map((t, i) => {
                   const infoKo =
                     TECH_TILE_KO[t.tile as TechTile] ?? ADV_TECH_KO[t.tile];
+                  const tImg = getAnyTechImgUrl(t.tile);
                   return (
                     <span
                       key={`${t.tile}-${i}`}
                       className="gp-badge"
-                      style={{ justifyContent: "space-between", padding: "4px 8px", fontSize: 10 }}
+                      style={{ justifyContent: "space-between", padding: "4px 8px", fontSize: 10, gap: 6 }}
                     >
-                      <span>{infoKo?.title ?? t.tile}</span>
+                      <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                        {tImg && <img src={tImg} alt="" style={{ width: 28, height: 22, objectFit: "contain", borderRadius: 2 }} />}
+                        {infoKo?.title ?? t.tile}
+                      </span>
                       <span style={{ color: "#94a3b8" }}>{infoKo?.effect ?? ""}</span>
                     </span>
                   );
@@ -222,6 +252,7 @@ export function FactionBoardSheet({
               ) : (
                 pdata.tiles.federations.map((f, i) => {
                   const fInfo = FEDERATION_KO[f.tile as Federation];
+                  const fImg = FEDERATION_IMG[f.tile as Federation];
                   return (
                     <span
                       key={`${f.tile}-${i}`}
@@ -231,8 +262,10 @@ export function FactionBoardSheet({
                         color: f.green ? "#6ee7b7" : "#e2e8f0",
                         padding: "4px 8px",
                         fontSize: 10,
+                        gap: 6,
                       }}
                     >
+                      {fImg && <img src={fImg} alt="" style={{ width: 22, height: 26, objectFit: "contain" }} />}
                       {fInfo?.title ?? f.tile} · {fInfo?.reward ?? ""}
                     </span>
                   );

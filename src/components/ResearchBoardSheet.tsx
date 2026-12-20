@@ -17,6 +17,7 @@ import {
   TECH_TILE_KO,
   formatRewardStringKo,
 } from "../data/gpKoDict";
+import { RESEARCH_BOARD_IMG, getAnyTechImgUrl } from "../data/gpRealAssets";
 import { findCommand, getCurrentPlayer } from "../engine/gpSession";
 import { factionColor } from "../utils/hexGeometry";
 
@@ -47,6 +48,23 @@ const TECH_POS_BY_FIELD: Record<ResearchField, { std: TechTilePos; adv: AdvTechT
 
 const FREE_TECH_POS: TechTilePos[] = [TechTilePos.Free1, TechTilePos.Free2, TechTilePos.Free3];
 
+/** 실물 연구 보드판 위 각 트랙 레벨(0..5) 세로 중심 비율 */
+const LEVEL_Y_PCT = [51.5, 42.6, 35.0, 25.0, 17.5, 8.2];
+
+/** 실물 연구 보드판 위 하단 보드 액션 10종 가로 위치(X%) */
+const BOARD_ACTION_X_PCT: Record<BoardAction, number> = {
+  [BoardAction.Power1]: 5.2,
+  [BoardAction.Power2]: 15.1,
+  [BoardAction.Power3]: 25.0,
+  [BoardAction.Power4]: 34.8,
+  [BoardAction.Power5]: 44.6,
+  [BoardAction.Power6]: 54.4,
+  [BoardAction.Power7]: 64.2,
+  [BoardAction.Qic1]: 74.5,
+  [BoardAction.Qic2]: 84.5,
+  [BoardAction.Qic3]: 94.3,
+};
+
 export function ResearchBoardSheet({
   engine,
   onClose,
@@ -63,10 +81,10 @@ export function ResearchBoardSheet({
 
   return (
     <div className="gp-sheet-backdrop" onClick={onClose}>
-      <div className="gp-sheet" style={{ maxHeight: "88%" }} onClick={(e) => e.stopPropagation()}>
+      <div className="gp-sheet" style={{ maxHeight: "90%" }} onClick={(e) => e.stopPropagation()}>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 15, fontWeight: 800 }}>
-            <FlaskConical size={17} color="#38bdf8" /> 연구 보드 & 보드 액션
+            <FlaskConical size={17} color="#38bdf8" /> 실물 연구 보드 & 보드 액션
           </div>
           <button
             className="gp-pill-btn"
@@ -78,9 +96,201 @@ export function ResearchBoardSheet({
         </div>
 
         <div className="gp-scroll" style={{ overflowY: "auto", display: "flex", flexDirection: "column", gap: 12 }}>
-          {/* 1) 6개 연구 트랙 */}
-          <div style={{ display: "flex", flexDirection: "column", gap: 7 }}>
-            <div style={{ fontSize: 12, fontWeight: 800, color: "#7dd3fc" }}>연구 트랙 (6종 · 0~5단계)</div>
+          {/* 1) 실물 연구 보드판 인터랙티브 캔버스 */}
+          <div
+            style={{
+              position: "relative",
+              width: "100%",
+              borderRadius: 12,
+              overflow: "hidden",
+              border: "1px solid rgba(56, 189, 248, 0.35)",
+              boxShadow: "0 8px 24px rgba(0,0,0,0.55)",
+              flexShrink: 0,
+            }}
+          >
+            <img
+              src={RESEARCH_BOARD_IMG}
+              alt="실물 연구 보드"
+              style={{ width: "100%", display: "block" }}
+            />
+
+            {/* 6개 트랙 위 마커 · 고급/기본 기술 타일 · 클릭 전진 영역 */}
+            {FIELDS.map((field, fIdx) => {
+              const colX = 8.4 + fIdx * 16.65;
+              const pos = TECH_POS_BY_FIELD[field];
+              const advEntry = engine.tiles.techs[pos.adv];
+              const stdEntry = engine.tiles.techs[pos.std];
+              const advImg = advEntry ? getAnyTechImgUrl(advEntry.tile) : undefined;
+              const stdImg = stdEntry ? getAnyTechImgUrl(stdEntry.tile) : undefined;
+              const canUp = availableTracks.has(field);
+
+              return (
+                <div key={`ov-${field}`}>
+                  {/* 전진 가능 트랙 컬럼 하이라이트 버튼 */}
+                  {canUp && (
+                    <button
+                      onClick={() => onUpgradeResearch(field)}
+                      title={`${RESEARCH_KO[field].name} 1칸 전진`}
+                      style={{
+                        position: "absolute",
+                        left: `${colX - 7.8}%`,
+                        top: "2%",
+                        width: "15.6%",
+                        height: "52%",
+                        background: "rgba(251, 191, 36, 0.14)",
+                        border: "2px solid rgba(251, 191, 36, 0.85)",
+                        borderRadius: 6,
+                        padding: 0,
+                        zIndex: 4,
+                      }}
+                    />
+                  )}
+
+                  {/* 플레이어 / 오토마 3D 원형 마커 */}
+                  {engine.players.map((pl) => {
+                    const lv = Math.max(0, Math.min(5, pl.data.research[field] ?? 0));
+                    const topY = LEVEL_Y_PCT[lv];
+                    const offsetX = pl.player === 0 ? -2.4 : 2.4;
+                    return (
+                      <div
+                        key={`mk-${field}-${pl.player}`}
+                        title={`${pl.isAutoma ? "오토마" : FACTION_KO[pl.faction!].name} (${lv}단계)`}
+                        style={{
+                          position: "absolute",
+                          left: `${colX + offsetX}%`,
+                          top: `${topY}%`,
+                          transform: "translate(-50%, -50%)",
+                          width: 15,
+                          height: 15,
+                          borderRadius: "50%",
+                          background: pl.isAutoma ? "#c4b5fd" : factionColor(pl.faction),
+                          border: "2px solid #050814",
+                          boxShadow: "0 2px 5px rgba(0,0,0,0.85)",
+                          zIndex: 6,
+                          pointerEvents: "none",
+                        }}
+                      />
+                    );
+                  })}
+
+                  {/* 고급 기술 타일 실물 PNG */}
+                  {advEntry && advImg && advEntry.count > 0 && (
+                    <img
+                      src={advImg}
+                      alt={advEntry.tile}
+                      style={{
+                        position: "absolute",
+                        left: `${colX}%`,
+                        top: "12.6%",
+                        transform: "translate(-50%, -50%)",
+                        width: "13.5%",
+                        borderRadius: 3,
+                        boxShadow: "0 2px 6px rgba(0,0,0,0.8)",
+                        zIndex: 5,
+                        pointerEvents: "none",
+                      }}
+                    />
+                  )}
+
+                  {/* 트랙 기본 기술 타일 실물 PNG */}
+                  {stdEntry && stdImg && stdEntry.count > 0 && (
+                    <img
+                      src={stdImg}
+                      alt={stdEntry.tile}
+                      style={{
+                        position: "absolute",
+                        left: `${colX}%`,
+                        top: "61.5%",
+                        transform: "translate(-50%, -50%)",
+                        width: "14.5%",
+                        borderRadius: 3,
+                        boxShadow: "0 2px 6px rgba(0,0,0,0.8)",
+                        zIndex: 5,
+                        pointerEvents: "none",
+                      }}
+                    />
+                  )}
+                </div>
+              );
+            })}
+
+            {/* 자유 기본 기술 타일 3칸 실물 PNG */}
+            {FREE_TECH_POS.map((pos, idx) => {
+              const entry = engine.tiles.techs[pos];
+              const img = entry ? getAnyTechImgUrl(entry.tile) : undefined;
+              if (!entry || !img || entry.count <= 0) return null;
+              const fx = 16.5 + idx * 31.2;
+              return (
+                <img
+                  key={pos}
+                  src={img}
+                  alt={entry.tile}
+                  style={{
+                    position: "absolute",
+                    left: `${fx}%`,
+                    top: "76.5%",
+                    transform: "translate(-50%, -50%)",
+                    width: "16%",
+                    borderRadius: 3,
+                    boxShadow: "0 2px 6px rgba(0,0,0,0.85)",
+                    pointerEvents: "none",
+                  }}
+                />
+              );
+            })}
+
+            {/* 하단 파워 7종 & QIC 3종 보드 액션 오버레이 */}
+            {BoardAction.values(Expansion.None).map((act) => {
+              const xPct = BOARD_ACTION_X_PCT[act];
+              const ownerIdx = engine.boardActions[act];
+              const used = ownerIdx !== null && ownerIdx !== undefined;
+              const canUse = availableActions.has(act);
+              const owner = used ? engine.players[ownerIdx] : undefined;
+              return (
+                <button
+                  key={`ba-ov-${act}`}
+                  disabled={!canUse}
+                  onClick={() => onBoardAction(act)}
+                  title={`${BOARD_ACTION_KO[act].cost} → ${BOARD_ACTION_KO[act].title}`}
+                  style={{
+                    position: "absolute",
+                    left: `${xPct}%`,
+                    top: "92.2%",
+                    transform: "translate(-50%, -50%)",
+                    width: "9.2%",
+                    height: "12.5%",
+                    borderRadius: 6,
+                    padding: 0,
+                    background: used
+                      ? "rgba(15, 23, 42, 0.72)"
+                      : canUse
+                        ? "rgba(52, 211, 153, 0.22)"
+                        : "transparent",
+                    border: canUse
+                      ? "2px solid #34d399"
+                      : used
+                        ? `2px solid ${owner?.isAutoma ? "#c4b5fd" : factionColor(owner?.faction)}`
+                        : "none",
+                    zIndex: 6,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    color: "#f8fafc",
+                    fontSize: 9,
+                    fontWeight: 900,
+                  }}
+                >
+                  {used ? "X" : ""}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* 2) 트랙별 한국어 상세 & 원탭 전진 버튼 */}
+          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            <div style={{ fontSize: 12, fontWeight: 800, color: "#7dd3fc" }}>
+              한국어 상세 & 원탭 연구 전진
+            </div>
             {FIELDS.map((field) => {
               const info = RESEARCH_KO[field];
               const trackOption = availableTracks.get(field);
@@ -99,24 +309,23 @@ export function ResearchBoardSheet({
                     borderColor: trackOption ? `${info.color}aa` : "rgba(148,163,184,0.18)",
                     display: "flex",
                     flexDirection: "column",
-                    gap: 6,
+                    gap: 5,
+                    padding: "8px 10px",
                   }}
                 >
-                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                       <span
                         style={{
                           width: 9,
                           height: 9,
                           borderRadius: "50%",
                           background: info.color,
-                          flexShrink: 0,
                         }}
                       />
-                      <span style={{ fontSize: 13, fontWeight: 800 }}>{info.name}</span>
-                      <span style={{ fontSize: 10, color: "#94a3b8" }}>현재 {myLevel}단계</span>
+                      <span style={{ fontSize: 12, fontWeight: 800 }}>{info.name}</span>
+                      <span style={{ fontSize: 10, color: "#94a3b8" }}>{myLevel}/5단계</span>
                     </div>
-
                     {trackOption && (
                       <button
                         className="gp-emerald-btn"
@@ -134,52 +343,6 @@ export function ResearchBoardSheet({
                       </button>
                     )}
                   </div>
-
-                  {/* 0~5단계 게이지 바 + 플레이어 마커 */}
-                  <div style={{ display: "grid", gridTemplateColumns: "repeat(6, 1fr)", gap: 3 }}>
-                    {[0, 1, 2, 3, 4, 5].map((lv) => {
-                      const herePlayers = engine.players.filter((p) => p.data.research[field] === lv);
-                      return (
-                        <div
-                          key={lv}
-                          style={{
-                            borderRadius: 6,
-                            padding: "4px 2px",
-                            background: lv <= myLevel ? `${info.color}2e` : "rgba(5, 8, 20, 0.7)",
-                            border: `1px solid ${lv <= myLevel ? `${info.color}88` : "rgba(148,163,184,0.16)"}`,
-                            textAlign: "center",
-                            minHeight: 28,
-                            display: "flex",
-                            flexDirection: "column",
-                            alignItems: "center",
-                            justifyContent: "center",
-                            gap: 2,
-                          }}
-                        >
-                          <span style={{ fontSize: 9, fontWeight: 700, color: "#e2e8f0" }}>{lv}</span>
-                          {herePlayers.length > 0 && (
-                            <div style={{ display: "flex", gap: 2 }}>
-                              {herePlayers.map((pl) => (
-                                <span
-                                  key={pl.player}
-                                  title={pl.faction ? FACTION_KO[pl.faction].name : pl.name}
-                                  style={{
-                                    width: 7,
-                                    height: 7,
-                                    borderRadius: "50%",
-                                    background: pl.isAutoma ? "#c4b5fd" : factionColor(pl.faction),
-                                    border: "1px solid #0b1120",
-                                  }}
-                                />
-                              ))}
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-
-                  {/* 다음 단계 보상 + 트랙 위 기술 타일 요약 */}
                   <div style={{ fontSize: 10, color: "#cbd5e1" }}>
                     다음 보상: <strong style={{ color: info.color }}>{info.steps[Math.min(5, myLevel + 1)]}</strong>
                   </div>
@@ -207,32 +370,7 @@ export function ResearchBoardSheet({
             })}
           </div>
 
-          {/* 2) 자유 슬롯 기본 기술 3종 */}
-          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-            <div style={{ fontSize: 12, fontWeight: 800, color: "#bae6fd" }}>공용 기본 기술 타일</div>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr", gap: 5 }}>
-              {FREE_TECH_POS.map((pos) => {
-                const entry = engine.tiles.techs[pos];
-                const info = entry ? TECH_TILE_KO[entry.tile as TechTile] : undefined;
-                if (!entry || !info) return null;
-                return (
-                  <div
-                    key={pos}
-                    className="gp-card"
-                    style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "7px 10px" }}
-                  >
-                    <div>
-                      <div style={{ fontSize: 12, fontWeight: 700 }}>{info.title}</div>
-                      <div style={{ fontSize: 10, color: "#cbd5e1" }}>{info.effect}</div>
-                    </div>
-                    <span className="gp-badge">남은 수량 {entry.count}</span>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* 3) 파워 / QIC 보드 액션 */}
+          {/* 3) 파워 / QIC 보드 액션 요약 */}
           <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 5, fontSize: 12, fontWeight: 800, color: "#e9d5ff" }}>
               <Zap size={13} /> 파워 & QIC 보드 액션
@@ -254,12 +392,12 @@ export function ResearchBoardSheet({
                     className="gp-card"
                     style={{
                       textAlign: "left",
-                      padding: "8px 10px",
+                      padding: "7px 9px",
                       opacity: used ? 0.52 : 1,
                       borderColor: canUse
                         ? isPower
-                          ? "rgba(192,132,252,0.7)"
-                          : "rgba(52,211,153,0.7)"
+                          ? "rgba(192,132,252,0.75)"
+                          : "rgba(52,211,153,0.75)"
                         : "rgba(148,163,184,0.16)",
                       background: canUse
                         ? isPower
@@ -268,7 +406,7 @@ export function ResearchBoardSheet({
                         : "rgba(15,23,42,0.65)",
                     }}
                   >
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 4 }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                       <span style={{ fontSize: 10, fontWeight: 800, color: isPower ? "#d8b4fe" : "#6ee7b7" }}>
                         {info.cost}
                       </span>

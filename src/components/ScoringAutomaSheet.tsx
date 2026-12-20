@@ -6,6 +6,7 @@ import {
   FINAL_TILE_KO,
   SCORING_TILE_KO,
 } from "../data/gpKoDict";
+import { FINAL_TILE_IMG, SCORING_TILE_IMG } from "../data/gpRealAssets";
 import { factionColor } from "../utils/hexGeometry";
 
 interface ScoringAutomaSheetProps {
@@ -62,37 +63,50 @@ export function ScoringAutomaSheet({ engine, logs, onClose }: ScoringAutomaSheet
             })}
           </div>
 
-          {/* 6라운드 점수 타일 */}
+          {/* 6라운드 점수 타일 (실물 PNG 포함) */}
           <div className="gp-card" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
             <div style={{ fontSize: 12, fontWeight: 800, color: "#fcd34d" }}>라운드별 점수 목표</div>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 5 }}>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
               {engine.tiles.scorings.round.map((tile, idx) => {
                 const r = idx + 1;
                 const current = r === engine.round;
                 const done = engine.round > r;
                 const info = SCORING_TILE_KO[tile];
+                const img = SCORING_TILE_IMG[tile];
                 return (
                   <div
                     key={`${tile}-${r}`}
                     style={{
-                      padding: "6px 8px",
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 7,
+                      padding: "6px 7px",
                       borderRadius: 9,
                       border: current
-                        ? "1px solid rgba(251,191,36,0.75)"
+                        ? "1.5px solid rgba(251,191,36,0.85)"
                         : "1px solid rgba(148,163,184,0.16)",
                       background: current
-                        ? "rgba(251,191,36,0.14)"
+                        ? "rgba(251,191,36,0.16)"
                         : done
                           ? "rgba(15,23,42,0.4)"
                           : "rgba(15,23,42,0.75)",
-                      opacity: done ? 0.52 : 1,
+                      opacity: done ? 0.5 : 1,
                     }}
                   >
-                    <div style={{ fontSize: 10, fontWeight: 800, color: current ? "#fde68a" : "#94a3b8" }}>
-                      {r}라운드 {current ? "· 진행 중" : done ? "· 종료" : ""}
-                    </div>
-                    <div style={{ fontSize: 11, fontWeight: 700, color: "#f8fafc", marginTop: 1 }}>
-                      {info?.title ?? tile}
+                    {img && (
+                      <img
+                        src={img}
+                        alt={info?.title ?? tile}
+                        style={{ width: 32, height: 36, objectFit: "contain", borderRadius: 4, flexShrink: 0 }}
+                      />
+                    )}
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontSize: 10, fontWeight: 800, color: current ? "#fde68a" : "#94a3b8" }}>
+                        {r}R {current ? "· 진행 중" : done ? "· 종료" : ""}
+                      </div>
+                      <div style={{ fontSize: 10, fontWeight: 700, color: "#f8fafc", marginTop: 1, lineHeight: 1.25 }}>
+                        {info?.title ?? tile}
+                      </div>
                     </div>
                   </div>
                 );
@@ -100,26 +114,39 @@ export function ScoringAutomaSheet({ engine, logs, onClose }: ScoringAutomaSheet
             </div>
           </div>
 
-          {/* 최종 점수 타일 2종 */}
+          {/* 최종 점수 타일 2종 (실물 PNG 포함) */}
           <div className="gp-card" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
             <div style={{ fontSize: 12, fontWeight: 800, color: "#6ee7b7" }}>최종 점수 타일 (2종)</div>
             {engine.tiles.scorings.final.map((ft) => {
               const info = FINAL_TILE_KO[ft];
+              const img = FINAL_TILE_IMG[ft];
               return (
                 <div
                   key={ft}
                   style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 10,
                     background: "rgba(5,8,20,0.6)",
                     borderRadius: 9,
                     padding: "7px 9px",
                     border: "1px solid rgba(52,211,153,0.28)",
                   }}
                 >
-                  <div style={{ fontSize: 12, fontWeight: 800, color: "#f8fafc" }}>
-                    {info?.title ?? ft}
-                  </div>
-                  <div style={{ fontSize: 10, color: "#cbd5e1", marginTop: 1 }}>
-                    {info?.desc ?? ""}
+                  {img && (
+                    <img
+                      src={img}
+                      alt={info?.title ?? ft}
+                      style={{ width: 54, height: 36, objectFit: "contain", borderRadius: 4, flexShrink: 0 }}
+                    />
+                  )}
+                  <div>
+                    <div style={{ fontSize: 12, fontWeight: 800, color: "#f8fafc" }}>
+                      {info?.title ?? ft}
+                    </div>
+                    <div style={{ fontSize: 10, color: "#cbd5e1", marginTop: 1 }}>
+                      {info?.desc ?? ""}
+                    </div>
                   </div>
                 </div>
               );

@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import {
   AdvTechTile,
   BoardAction,
@@ -41,6 +43,20 @@ import {
   SCORING_TILE_KO,
   TECH_TILE_KO,
 } from "../src/data/gpKoDict";
+import {
+  ADV_TECH_IMG,
+  BOOSTER_IMG,
+  FEDERATION_IMG,
+  FINAL_TILE_IMG,
+  GAIA_PLANET_TOKEN_IMG,
+  LOST_PLANET_TOKEN_IMG,
+  RESEARCH_BOARD_IMG,
+  SCORING_TILE_IMG,
+  TECH_TILE_IMG,
+  getPieceImageUrl,
+  getSectorImageUrl,
+} from "../src/data/gpRealAssets";
+import { getBeginnerCoachTip } from "../src/data/gpBeginnerGuide";
 
 function completeSetupSolo(humanFaction: Faction, seed: string, diff: AutomaDifficulty = "automa") {
   let state = createNewGpGame({
@@ -219,10 +235,70 @@ function testKoreanDictionaryCoverage() {
   console.log("✔ 테스트 6 통과: 본판 한국어 사전 100% 커버리지");
 }
 
+function testRealAssetsExist() {
+  const pubDir = path.resolve(process.cwd(), "public");
+  const checkUrl = (url: string, label: string) => {
+    const clean = url.replace(/^\.\//, "");
+    const full = path.join(pubDir, clean);
+    assert.ok(fs.existsSync(full), `실물 에셋 누락 (${label}): ${full}`);
+  };
+
+  for (const s of ["1", "2", "3", "4", "5A", "5B", "6A", "6B", "7A", "7B", "8", "9", "10"]) {
+    checkUrl(getSectorImageUrl(s), `sector-${s}`);
+  }
+  checkUrl(RESEARCH_BOARD_IMG, "research-board");
+  checkUrl(GAIA_PLANET_TOKEN_IMG, "gaia-planet");
+  checkUrl(LOST_PLANET_TOKEN_IMG, "lost-planet");
+
+  for (const f of BASE_FACTIONS) {
+    for (const b of [
+      Building.Mine,
+      Building.TradingStation,
+      Building.ResearchLab,
+      Building.Academy1,
+      Building.PlanetaryInstitute,
+      Building.GaiaFormer,
+      "sat" as const,
+    ]) {
+      checkUrl(getPieceImageUrl(f, b), `${f}-${b}`);
+    }
+  }
+  for (const bo of Booster.values(Expansion.None)) checkUrl(BOOSTER_IMG[bo]!, bo);
+  for (const t of TechTile.values(Expansion.None)) checkUrl(TECH_TILE_IMG[t], t);
+  for (const a of AdvTechTile.values(Expansion.None)) checkUrl(ADV_TECH_IMG[a]!, a);
+  for (const fe of Federation.values(Expansion.None)) checkUrl(FEDERATION_IMG[fe], fe);
+  checkUrl(FEDERATION_IMG[Federation.Gleens], "gleens-fed");
+  for (const s of ScoringTile.values(Expansion.None)) checkUrl(SCORING_TILE_IMG[s]!, s);
+  for (const fi of FinalTile.values(Expansion.None)) checkUrl(FINAL_TILE_IMG[fi]!, fi);
+  console.log("✔ 테스트 7 통과: 실물 보드·피규어·타일 에셋 100% 존재 검증");
+}
+
+function testBeginnerCoachTips() {
+  const fresh = createNewGpGame({ mode: "hotseat", seed: "coach-1" }).engine;
+  const tFaction = getBeginnerCoachTip(fresh);
+  assert.ok(tFaction.title && tFaction.detail);
+
+  const solo = createNewGpGame({
+    mode: "solo",
+    seed: "coach-2",
+    humanFaction: Faction.Terrans,
+    automaFaction: Faction.Taklons,
+  }).engine;
+  const tBuild = getBeginnerCoachTip(solo);
+  assert.ok(tBuild.title.includes("고향 행성"));
+
+  const r1 = completeSetupSolo(Faction.Terrans, "coach-3");
+  const tMove = getBeginnerCoachTip(r1);
+  assert.ok(tMove.badge && tMove.title && tMove.detail);
+  console.log("✔ 테스트 8 통과: 완전초보 실시간 코치 가이드 검증");
+}
+
 testAllFactionsAndDifficulties();
 testSoloSetupAndRound1Actions();
 testSerializeUndoDeterminism();
 testHotseat2PlayerSetup();
 testSpecialFactionAndFull6RoundsPass();
 testKoreanDictionaryCoverage();
+testRealAssetsExist();
+testBeginnerCoachTips();
 console.log("\n=== 모든 가이아 프로젝트 세션 테스트 통과! ===");

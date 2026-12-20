@@ -17,16 +17,19 @@ import {
   TECH_TILE_KO,
   formatRewardStringKo,
 } from "../data/gpKoDict";
+import { BOOSTER_BEGINNER_TIP } from "../data/gpBeginnerGuide";
+import { BOOSTER_IMG, FEDERATION_IMG, getAnyTechImgUrl } from "../data/gpRealAssets";
 import { factionColor } from "../utils/hexGeometry";
 
 interface DecisionModalProps {
   engine: Engine;
+  beginnerMode: boolean;
   command: AvailableCommand;
   onMove: (body: string) => void;
   onDismiss?: () => void;
 }
 
-export function DecisionModal({ engine, command, onMove, onDismiss }: DecisionModalProps) {
+export function DecisionModal({ engine, beginnerMode, command, onMove, onDismiss }: DecisionModalProps) {
   const [selectedFedIdx, setSelectedFedIdx] = useState(0);
 
   const canDismiss =
@@ -34,7 +37,7 @@ export function DecisionModal({ engine, command, onMove, onDismiss }: DecisionMo
 
   return (
     <div className="gp-sheet-backdrop" onClick={canDismiss ? onDismiss : undefined}>
-      <div className="gp-sheet" style={{ maxHeight: "82%" }} onClick={(e) => e.stopPropagation()}>
+      <div className="gp-sheet" style={{ maxHeight: "84%" }} onClick={(e) => e.stopPropagation()}>
         {/* 헤더 */}
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 15, fontWeight: 800 }}>
@@ -98,6 +101,8 @@ export function DecisionModal({ engine, command, onMove, onDismiss }: DecisionMo
               ) : (
                 command.data.boosters.map((b: Booster) => {
                   const info = BOOSTER_KO[b];
+                  const bImg = BOOSTER_IMG[b];
+                  const tip = BOOSTER_BEGINNER_TIP[b];
                   return (
                     <button
                       key={b}
@@ -118,10 +123,24 @@ export function DecisionModal({ engine, command, onMove, onDismiss }: DecisionMo
                         )
                       }
                     >
-                      <div>
-                        <div style={{ fontSize: 13, fontWeight: 800 }}>{info?.title ?? b}</div>
-                        <div style={{ fontSize: 11, color: "#7dd3fc", marginTop: 2 }}>
-                          {info?.effect ?? ""}
+                      <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
+                        {bImg && (
+                          <img
+                            src={bImg}
+                            alt={info?.title ?? b}
+                            style={{ width: 28, height: 74, objectFit: "contain", borderRadius: 4, flexShrink: 0 }}
+                          />
+                        )}
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontSize: 13, fontWeight: 800 }}>{info?.title ?? b}</div>
+                          <div style={{ fontSize: 11, color: "#7dd3fc", marginTop: 2 }}>
+                            {info?.effect ?? ""}
+                          </div>
+                          {beginnerMode && tip && (
+                            <div style={{ fontSize: 10, color: "#fde68a", marginTop: 3, lineHeight: 1.35 }}>
+                              💡 {tip}
+                            </div>
+                          )}
                         </div>
                       </div>
                       <span
@@ -148,6 +167,11 @@ export function DecisionModal({ engine, command, onMove, onDismiss }: DecisionMo
             <>
               <div style={{ fontSize: 12, color: "#cbd5e1" }}>
                 인접한 상대의 건물 건설로 인해 파워를 충전할 수 있습니다.
+                {beginnerMode && (
+                  <div style={{ fontSize: 11, color: "#fde68a", marginTop: 4 }}>
+                    💡 파워 1은 승점 소모 없는 공짜입니다! 파워 2 이상은 1점당 1파워(예: -1점으로 파워 2)이며 초반에는 보통 수락이 유리합니다.
+                  </div>
+                )}
               </div>
               {command.data.offers.map((offer, idx) => (
                 <button
@@ -180,6 +204,7 @@ export function DecisionModal({ engine, command, onMove, onDismiss }: DecisionMo
                   TECH_TILE_KO[choice.tile as TechTile] ??
                   ADV_TECH_KO[choice.tile as AdvTechTile];
                 const isAdv = String(choice.pos).startsWith("adv");
+                const tImg = getAnyTechImgUrl(choice.tile);
                 return (
                   <button
                     key={`${choice.pos}-${idx}`}
@@ -189,18 +214,28 @@ export function DecisionModal({ engine, command, onMove, onDismiss }: DecisionMo
                       display: "flex",
                       justifyContent: "space-between",
                       alignItems: "center",
+                      gap: 10,
                       borderColor: isAdv ? "rgba(251,191,36,0.65)" : "rgba(56,189,248,0.45)",
                       background: isAdv ? "rgba(251,191,36,0.12)" : "rgba(18,28,56,0.85)",
                     }}
                     onClick={() => onMove(`tech ${choice.pos}`)}
                   >
-                    <div>
-                      <div style={{ fontSize: 13, fontWeight: 800 }}>
-                        {isAdv ? "[고급] " : "[기본] "}
-                        {ko?.title ?? choice.tile}
-                      </div>
-                      <div style={{ fontSize: 11, color: "#cbd5e1", marginTop: 2 }}>
-                        {ko?.effect ?? ""}
+                    <div style={{ display: "flex", alignItems: "center", gap: 9 }}>
+                      {tImg && (
+                        <img
+                          src={tImg}
+                          alt={choice.tile}
+                          style={{ width: 46, height: 35, objectFit: "contain", borderRadius: 4, flexShrink: 0 }}
+                        />
+                      )}
+                      <div>
+                        <div style={{ fontSize: 13, fontWeight: 800 }}>
+                          {isAdv ? "[고급] " : "[기본] "}
+                          {ko?.title ?? choice.tile}
+                        </div>
+                        <div style={{ fontSize: 11, color: "#cbd5e1", marginTop: 2 }}>
+                          {ko?.effect ?? ""}
+                        </div>
                       </div>
                     </div>
                     <Check size={16} color="#34d399" />
@@ -217,15 +252,19 @@ export function DecisionModal({ engine, command, onMove, onDismiss }: DecisionMo
               </div>
               {command.data.tiles.map((choice, idx) => {
                 const ko = TECH_TILE_KO[choice.tile as TechTile];
+                const tImg = getAnyTechImgUrl(choice.tile);
                 return (
                   <button
                     key={`${choice.pos}-${idx}`}
                     className="gp-card"
-                    style={{ textAlign: "left", borderColor: "rgba(251,191,36,0.5)" }}
+                    style={{ textAlign: "left", display: "flex", alignItems: "center", gap: 9, borderColor: "rgba(251,191,36,0.5)" }}
                     onClick={() => onMove(`cover ${choice.pos}`)}
                   >
-                    <div style={{ fontSize: 13, fontWeight: 800 }}>{ko?.title ?? choice.tile}</div>
-                    <div style={{ fontSize: 11, color: "#cbd5e1" }}>{ko?.effect ?? ""}</div>
+                    {tImg && <img src={tImg} alt="" style={{ width: 42, height: 32, objectFit: "contain" }} />}
+                    <div>
+                      <div style={{ fontSize: 13, fontWeight: 800 }}>{ko?.title ?? choice.tile}</div>
+                      <div style={{ fontSize: 11, color: "#cbd5e1" }}>{ko?.effect ?? ""}</div>
+                    </div>
                   </button>
                 );
               })}
@@ -241,6 +280,7 @@ export function DecisionModal({ engine, command, onMove, onDismiss }: DecisionMo
               </div>
               {command.data.tiles.map((tile) => {
                 const fInfo = FEDERATION_KO[tile as Federation];
+                const fImg = FEDERATION_IMG[tile as Federation];
                 return (
                   <button
                     key={tile}
@@ -254,10 +294,13 @@ export function DecisionModal({ engine, command, onMove, onDismiss }: DecisionMo
                     }}
                     onClick={() => onMove(`fedtile ${tile}`)}
                   >
-                    <div>
-                      <div style={{ fontSize: 13, fontWeight: 800 }}>{fInfo?.title ?? tile}</div>
-                      <div style={{ fontSize: 11, color: "#6ee7b7", marginTop: 2 }}>
-                        {fInfo?.reward ?? ""}
+                    <div style={{ display: "flex", alignItems: "center", gap: 9 }}>
+                      {fImg && <img src={fImg} alt="" style={{ width: 34, height: 42, objectFit: "contain" }} />}
+                      <div>
+                        <div style={{ fontSize: 13, fontWeight: 800 }}>{fInfo?.title ?? tile}</div>
+                        <div style={{ fontSize: 11, color: "#6ee7b7", marginTop: 2 }}>
+                          {fInfo?.reward ?? ""}
+                        </div>
                       </div>
                     </div>
                     <Award size={16} color="#fbbf24" />
@@ -292,17 +335,21 @@ export function DecisionModal({ engine, command, onMove, onDismiss }: DecisionMo
               </div>
               {command.data.tiles.map((tile) => {
                 const fInfo = FEDERATION_KO[tile as Federation];
+                const fImg = FEDERATION_IMG[tile as Federation];
                 const chosenFed = command.data.federations[selectedFedIdx] ?? command.data.federations[0];
                 return (
                   <button
                     key={tile}
                     className="gp-emerald-btn"
-                    style={{ textAlign: "left", display: "flex", justifyContent: "space-between", alignItems: "center" }}
+                    style={{ textAlign: "left", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}
                     onClick={() => onMove(`federation ${chosenFed.hexes} ${tile}`)}
                   >
-                    <div>
-                      <div style={{ fontSize: 13, fontWeight: 800 }}>{fInfo?.title ?? tile}</div>
-                      <div style={{ fontSize: 11, opacity: 0.9 }}>{fInfo?.reward ?? ""}</div>
+                    <div style={{ display: "flex", alignItems: "center", gap: 9 }}>
+                      {fImg && <img src={fImg} alt="" style={{ width: 32, height: 38, objectFit: "contain" }} />}
+                      <div>
+                        <div style={{ fontSize: 13, fontWeight: 800 }}>{fInfo?.title ?? tile}</div>
+                        <div style={{ fontSize: 11, opacity: 0.9 }}>{fInfo?.reward ?? ""}</div>
+                      </div>
                     </div>
                     <Check size={16} />
                   </button>
@@ -351,7 +398,6 @@ export function DecisionModal({ engine, command, onMove, onDismiss }: DecisionMo
             </>
           )}
 
-          {/* 디버깅/비상 안내 */}
           {engine.players.length > 0 &&
             command.name !== Command.ChooseFaction &&
             command.name !== Command.ChooseRoundBooster &&

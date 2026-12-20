@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Bot, Play, RotateCcw, Sparkles, Users } from "lucide-react";
+import { BookOpen, Bot, Play, RotateCcw, Sparkles, Users } from "lucide-react";
 import { Faction, factionPlanet } from "../gp-engine";
 import { AutomaDifficulty } from "../gp-engine/src/automa";
 import {
@@ -15,6 +15,9 @@ import { sfxTap } from "../utils/soundFx";
 
 interface LobbyScreenProps {
   savedGame: SavedGamePayload | null;
+  beginnerMode: boolean;
+  onToggleBeginnerMode: () => void;
+  onOpenGuide: () => void;
   onStartNewGame: (opts: {
     mode: GameMode;
     humanFaction?: Faction;
@@ -35,6 +38,9 @@ const DIFFICULTIES: AutomaDifficulty[] = [
 
 export function LobbyScreen({
   savedGame,
+  beginnerMode,
+  onToggleBeginnerMode,
+  onOpenGuide,
   onStartNewGame,
   onResumeGame,
   onDiscardSave,
@@ -157,6 +163,50 @@ export function LobbyScreen({
           </div>
         </div>
       )}
+
+      {/* 완전초보 가이드 모드 토글 + 5분 규칙서 */}
+      <div
+        className="gp-card"
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 8,
+          borderColor: beginnerMode ? "rgba(52,211,153,0.5)" : "rgba(148,163,184,0.22)",
+          background: beginnerMode ? "rgba(16,185,129,0.14)" : undefined,
+        }}
+      >
+        <div style={{ minWidth: 0 }}>
+          <div style={{ fontSize: 12, fontWeight: 800, color: beginnerMode ? "#6ee7b7" : "#e2e8f0" }}>
+            🎓 완전초보 가이드 모드
+          </div>
+          <div style={{ fontSize: 10, color: "#cbd5e1", marginTop: 1 }}>
+            실시간 추천 행동 배너 · 쉬운 팁 표시
+          </div>
+        </div>
+        <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
+          <button
+            className="gp-pill-btn"
+            style={{ padding: "6px 9px", fontSize: 11, display: "flex", alignItems: "center", gap: 4 }}
+            onClick={() => {
+              sfxTap();
+              onOpenGuide();
+            }}
+          >
+            <BookOpen size={13} /> 규칙서
+          </button>
+          <button
+            className={beginnerMode ? "gp-emerald-btn" : "gp-pill-btn"}
+            style={{ padding: "6px 11px", fontSize: 11, borderRadius: 999 }}
+            onClick={() => {
+              sfxTap();
+              onToggleBeginnerMode();
+            }}
+          >
+            {beginnerMode ? "ON" : "OFF"}
+          </button>
+        </div>
+      </div>
 
       {/* 모드 선택 */}
       <div className="gp-card" style={{ display: "flex", flexDirection: "column", gap: 8 }}>

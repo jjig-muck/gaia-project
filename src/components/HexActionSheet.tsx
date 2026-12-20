@@ -1,4 +1,4 @@
-import { AlertTriangle, X } from "lucide-react";
+import { AlertTriangle, Sparkles, X } from "lucide-react";
 import Engine, { AvailableBuilding, AvailableHex, Building, GaiaHex, Planet } from "../gp-engine";
 import {
   BUILDING_KO,
@@ -7,11 +7,15 @@ import {
   formatRewardStringKo,
   formatWarningKo,
 } from "../data/gpKoDict";
+import { BUILDING_BEGINNER_TIP } from "../data/gpBeginnerGuide";
+import { getPieceImageUrl } from "../data/gpRealAssets";
+import { getCurrentPlayer } from "../engine/gpSession";
 import { PLANET_VISUALS, factionColor } from "../utils/hexGeometry";
 
 interface HexActionSheetProps {
   engine: Engine;
   hex: GaiaHex;
+  beginnerMode: boolean;
   buildOptions: AvailableBuilding[];
   gaiaformOption?: AvailableHex;
   lostPlanetOption?: AvailableHex;
@@ -24,6 +28,7 @@ interface HexActionSheetProps {
 export function HexActionSheet({
   engine,
   hex,
+  beginnerMode,
   buildOptions,
   gaiaformOption,
   lostPlanetOption,
@@ -35,6 +40,8 @@ export function HexActionSheet({
   const planet = hex.data.planet;
   const visual = planet !== Planet.Empty ? PLANET_VISUALS[planet] : undefined;
   const owner = hex.data.player !== undefined ? engine.players[hex.data.player] : undefined;
+  const currentPlayer = getCurrentPlayer(engine);
+  const myFaction = currentPlayer && !currentPlayer.isAutoma ? currentPlayer.faction : engine.players[0]?.faction;
   const building = hex.data.building;
 
   return (
@@ -92,9 +99,9 @@ export function HexActionSheet({
             }}
           >
             <img
-              src={`./assets/buildings/${BUILDING_KO[building].svg}`}
+              src={getPieceImageUrl(owner.faction, building)}
               alt={BUILDING_KO[building].name}
-              style={{ width: 32, height: 32 }}
+              style={{ width: 34, height: 34, objectFit: "contain", filter: "brightness(1.25)" }}
             />
             <div style={{ fontSize: 12 }}>
               <div style={{ fontWeight: 700, color: factionColor(owner.faction) }}>
@@ -135,11 +142,11 @@ export function HexActionSheet({
               >
                 <div
                   style={{
-                    width: 40,
-                    height: 40,
-                    borderRadius: 10,
-                    background: "rgba(255, 255, 255, 0.1)",
-                    border: "1px solid rgba(255, 255, 255, 0.22)",
+                    width: 44,
+                    height: 44,
+                    borderRadius: 11,
+                    background: "rgba(255, 255, 255, 0.12)",
+                    border: "1px solid rgba(255, 255, 255, 0.25)",
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "center",
@@ -147,9 +154,9 @@ export function HexActionSheet({
                   }}
                 >
                   <img
-                    src={`./assets/buildings/${bInfo.svg}`}
+                    src={getPieceImageUrl(myFaction, opt.building)}
                     alt={bInfo.name}
-                    style={{ width: 28, height: 28, display: "block", objectFit: "contain" }}
+                    style={{ width: 34, height: 34, display: "block", objectFit: "contain", filter: "brightness(1.28)" }}
                   />
                 </div>
                 <div style={{ flex: 1, minWidth: 0 }}>
@@ -158,6 +165,22 @@ export function HexActionSheet({
                     비용: {costText}
                     {opt.steps ? ` · 테라포밍 ${opt.steps}삽 포함` : ""}
                   </div>
+                  {beginnerMode && BUILDING_BEGINNER_TIP[opt.building] && (
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "flex-start",
+                        gap: 4,
+                        fontSize: 10,
+                        color: "#bae6fd",
+                        marginTop: 3,
+                        lineHeight: 1.35,
+                      }}
+                    >
+                      <Sparkles size={11} style={{ flexShrink: 0, marginTop: 1 }} />
+                      <span>{BUILDING_BEGINNER_TIP[opt.building]}</span>
+                    </div>
+                  )}
                   {opt.warnings && opt.warnings.length > 0 && (
                     <div
                       style={{
@@ -204,9 +227,9 @@ export function HexActionSheet({
               onClick={() => onGaiaForm(gaiaformOption.coordinates)}
             >
               <img
-                src="./assets/buildings/gaiaformer.svg"
+                src={getPieceImageUrl(myFaction, Building.GaiaFormer)}
                 alt="가이아포머"
-                style={{ width: 34, height: 34, flexShrink: 0 }}
+                style={{ width: 38, height: 38, objectFit: "contain", filter: "brightness(1.25)", flexShrink: 0 }}
               />
               <div style={{ flex: 1 }}>
                 <div style={{ fontSize: 14, fontWeight: 800, color: "#f3e8ff" }}>
@@ -215,6 +238,11 @@ export function HexActionSheet({
                 <div style={{ fontSize: 11, color: "#d8b4fe", marginTop: 2 }}>
                   비용: {formatRewardStringKo(gaiaformOption.cost)}
                 </div>
+                {beginnerMode && (
+                  <div style={{ fontSize: 10, color: "#e9d5ff", marginTop: 3 }}>
+                    {BUILDING_BEGINNER_TIP[Building.GaiaFormer]}
+                  </div>
+                )}
               </div>
               <span
                 style={{
@@ -277,6 +305,11 @@ export function HexActionSheet({
               }}
             >
               현재 이 구역에서 실행 가능한 건설 행동이 없습니다.
+              {beginnerMode && (
+                <div style={{ fontSize: 11, color: "#7dd3fc", marginTop: 6 }}>
+                  💡 팁: 은하 지도에서 <strong>노란 테두리로 반짝이는 행성</strong>을 누르면 바로 지을 수 있어요!
+                </div>
+              )}
             </div>
           )}
         </div>

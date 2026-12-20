@@ -50,6 +50,19 @@ import { FactionBoardSheet } from "./components/FactionBoardSheet";
 import { DecisionModal } from "./components/DecisionModal";
 import { ScoringAutomaSheet } from "./components/ScoringAutomaSheet";
 import { FinalScoreModal } from "./components/FinalScoreModal";
+import { BeginnerGuideModal } from "./components/BeginnerGuideModal";
+
+const BEGINNER_MODE_KEY = "gp_beginner_mode_v1";
+
+function loadBeginnerMode(): boolean {
+  try {
+    const raw = localStorage.getItem(BEGINNER_MODE_KEY);
+    if (raw === null) return true;
+    return raw === "1";
+  } catch {
+    return true;
+  }
+}
 
 export default function App() {
   const [savedGame, setSavedGame] = useState<SavedGamePayload | null>(() => loadGameState());
@@ -67,7 +80,21 @@ export default function App() {
   const [selectedHex, setSelectedHex] = useState<GaiaHex | null>(null);
   const [manualModal, setManualModal] = useState<AvailableCommand | null>(null);
   const [soundOn, setSoundOn] = useState<boolean>(() => isSoundEnabled());
+  const [beginnerMode, setBeginnerMode] = useState<boolean>(() => loadBeginnerMode());
+  const [guideOpen, setGuideOpen] = useState<boolean>(false);
   const [toast, setToast] = useState<ToastMessage | null>(null);
+
+  const toggleBeginnerMode = useCallback(() => {
+    setBeginnerMode((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(BEGINNER_MODE_KEY, next ? "1" : "0");
+      } catch {
+        // 무시
+      }
+      return next;
+    });
+  }, []);
 
   const showToast = useCallback((text: string, tone: ToastMessage["tone"] = "info") => {
     const t = createToast(text, tone);
@@ -293,10 +320,20 @@ export default function App() {
         )}
         <LobbyScreen
           savedGame={savedGame}
+          beginnerMode={beginnerMode}
+          onToggleBeginnerMode={toggleBeginnerMode}
+          onOpenGuide={() => setGuideOpen(true)}
           onStartNewGame={handleStartNewGame}
           onResumeGame={handleResumeGame}
           onDiscardSave={handleDiscardSave}
         />
+        {guideOpen && (
+          <BeginnerGuideModal
+            beginnerMode={beginnerMode}
+            onToggleBeginnerMode={toggleBeginnerMode}
+            onClose={() => setGuideOpen(false)}
+          />
+        )}
       </div>
     );
   }
@@ -326,8 +363,13 @@ export default function App() {
       <MobileHud
         engine={engine}
         soundOn={soundOn}
+        beginnerMode={beginnerMode}
         canUndo={undoStack.length > 0}
         onToggleSound={handleToggleSound}
+        onOpenGuide={() => {
+          sfxTap();
+          setGuideOpen(true);
+        }}
         onUndo={handleUndo}
         onOpenMenu={() => {
           sfxTap();
@@ -372,6 +414,7 @@ export default function App() {
         <HexActionSheet
           engine={engine}
           hex={selectedHex}
+          beginnerMode={beginnerMode}
           buildOptions={buildByCoord.get(selectedHex.toString()) ?? []}
           gaiaformOption={gaiaByCoord.get(selectedHex.toString())}
           lostPlanetOption={lostByCoord.get(selectedHex.toString())}
@@ -415,6 +458,7 @@ export default function App() {
       {activeTab === "faction" && (
         <FactionBoardSheet
           engine={engine}
+          beginnerMode={beginnerMode}
           onClose={() => setActiveTab("map")}
           onBurnPower={(amount) => executeMove(`burn ${amount}`, "tap")}
           onFreeAction={(cost, income) => executeMove(`spend ${cost} for ${income}`, "tap")}
@@ -434,6 +478,7 @@ export default function App() {
       {activeDecision && !engine.ended && (
         <DecisionModal
           engine={engine}
+          beginnerMode={beginnerMode}
           command={activeDecision}
           onMove={(body) => {
             const kind = body.startsWith("federation") || body.startsWith("fedtile")
@@ -444,6 +489,15 @@ export default function App() {
             executeMove(body, kind);
           }}
           onDismiss={() => setManualModal(null)}
+        />
+      )}
+
+      {/* 완전초보 5분 핵심 규칙서 모달 */}
+      {guideOpen && (
+        <BeginnerGuideModal
+          beginnerMode={beginnerMode}
+          onToggleBeginnerMode={toggleBeginnerMode}
+          onClose={() => setGuideOpen(false)}
         />
       )}
 

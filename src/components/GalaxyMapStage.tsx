@@ -1,11 +1,17 @@
 import { useMemo, useRef, useState } from "react";
 import { RotateCcw, ZoomIn, ZoomOut } from "lucide-react";
 import Engine, { Building, GaiaHex, Planet } from "../gp-engine";
-import { BUILDING_KO } from "../data/gpKoDict";
 import {
-  PLANET_VISUALS,
+  GAIA_PLANET_TOKEN_IMG,
+  LOST_PLANET_TOKEN_IMG,
+  getPieceImageUrl,
+  getSectorImageUrl,
+} from "../data/gpRealAssets";
+import {
+  HEX_SPREAD,
   displayedHexCenter,
   factionColor,
+  hexCenter,
   hexPolygonPoints,
   playerFederationLines,
 } from "../utils/hexGeometry";
@@ -18,7 +24,7 @@ interface GalaxyMapStageProps {
 }
 
 /** 배경 별 좌표 생성 (결정론적 의사 난수) */
-const STARS = Array.from({ length: 72 }, (_, i) => {
+const STARS = Array.from({ length: 64 }, (_, i) => {
   const s = (n: number) => {
     const x = Math.sin(i * 12.9898 + n * 78.233) * 43758.5453;
     return x - Math.floor(x);
@@ -26,11 +32,18 @@ const STARS = Array.from({ length: 72 }, (_, i) => {
   return {
     x: s(1) * 100,
     y: s(2) * 100,
-    r: 0.35 + s(3) * 1.1,
+    r: 0.3 + s(3) * 0.9,
     delay: (s(4) * 3.5).toFixed(2),
     color: i % 5 === 0 ? "#bae6fd" : i % 7 === 0 ? "#e9d5ff" : "#ffffff",
   };
 });
+
+/** 실물 섹터 이미지의 SVG 단위 폭·높이 (R=1 flat-top hex 기준: 가로 5*sqrt(3), 세로 8) */
+const SECTOR_IMG_W = 5 * Math.sqrt(3);
+const SECTOR_IMG_H = 8.0;
+
+/** 섹터가 회전 0일 때 가이아 행성(g)이 있는 위치 집합인지 확인하지 못할 때를 대비한 변환 가이아 판별 */
+const INITIAL_GAIA_SECTORS = new Set(["3", "5A", "5B", "6A", "6B", "7A", "7B", "9", "10"]);
 
 export function GalaxyMapStage({
   engine,
@@ -45,7 +58,7 @@ export function GalaxyMapStage({
   );
 
   // 모든 헥스 좌표 및 전체 바운딩 박스 계산
-  const { hexes, baseViewBox, centerX, centerY, spanW, spanH } = useMemo(() => {
+  const { hexes, sectors, baseViewBox, centerX, centerY, spanW, spanH } = useMemo(() => {
     const allHexes = Array.from(engine.map.grid.values());
     let minX = Infinity;
     let maxX = -Infinity;
@@ -54,27 +67,40 @@ export function GalaxyMapStage({
 
     for (const h of allHexes) {
       const c = displayedHexCenter(h);
-      if (c.x - 1.1 < minX) minX = c.x - 1.1;
-      if (c.x + 1.1 > maxX) maxX = c.x + 1.1;
-      if (c.y - 1.0 < minY) minY = c.y - 1.0;
-      if (c.y + 1.0 > maxY) maxY = c.y + 1.0;
+      if (c.x - 1.08 < minX) minX = c.x - 1.08;
+      if (c.x + 1.08 > maxX) maxX = c.x + 1.08;
+      if (c.y - 0.96 < minY) minY = c.y - 0.96;
+      if (c.y + 0.96 > maxY) maxY = c.y + 0.96;
     }
 
-    const pad = 0.7;
+    const pad = 0.5;
     const vx = minX - pad;
     const vy = minY - pad;
     const vw = maxX - minX + pad * 2;
     const vh = maxY - minY + pad * 2;
 
+    const placedSectors = (engine.map.placement?.sectors ?? []).map((s) => {
+      const center = s.center ? hexCenter(s.center) : { x: 0, y: 0 };
+      return {
+        sector: s.sector,
+        cx: center.x * HEX_SPREAD,
+        cy: center.y * HEX_SPREAD,
+        // 엔진 회전각 검증 완료 공식: angleDeg = -30 + 60 * s.rotation
+        angleDeg: -30 + 60 * s.rotation,
+        imgUrl: getSectorImageUrl(s.sector),
+      };
+    });
+
     return {
       hexes: allHexes,
+      sectors: placedSectors,
       baseViewBox: { x: vx, y: vy, w: vw, h: vh },
       centerX: vx + vw / 2,
       centerY: vy + vh / 2,
       spanW: vw,
       spanH: vh,
     };
-  }, [engine.map.grid]);
+  }, [engine.map.grid, engine.map.placement]);
 
   // 현재 줌·팬이 적용된 viewBox
   const viewBoxStr = useMemo(() => {
@@ -130,7 +156,7 @@ export function GalaxyMapStage({
         width: "100%",
         overflow: "hidden",
         background:
-          "radial-gradient(circle at 22% 24%, rgba(56, 189, 248, 0.16), transparent 44%), radial-gradient(circle at 78% 70%, rgba(168, 85, 247, 0.18), transparent 46%), radial-gradient(circle at 50% 45%, rgba(16, 185, 129, 0.08), transparent 55%), #040713",
+          "radial-gradient(circle at 22% 24%, rgba(56, 189, 248, 0.14), transparent 44%), radial-gradient(circle at 78% 70%, rgba(168, 85, 247, 0.16), transparent 46%), #03050f",
         touchAction: "none",
       }}
     >
@@ -159,7 +185,7 @@ export function GalaxyMapStage({
         ))}
       </svg>
 
-      {/* 은하 SVG 맵 본체 */}
+      {/* 실물 은하 SVG 맵 본체 */}
       <svg
         viewBox={viewBoxStr}
         style={{
@@ -175,26 +201,32 @@ export function GalaxyMapStage({
         onPointerCancel={handlePointerUp}
       >
         <defs>
-          {(Object.keys(PLANET_VISUALS) as Array<Exclude<Planet, Planet.Empty>>).map((p) => {
-            const v = PLANET_VISUALS[p];
-            return (
-              <radialGradient key={p} id={`planet-grad-${p}`} cx="32%" cy="28%" r="72%">
-                <stop offset="0%" stopColor={v.light} />
-                <stop offset="46%" stopColor={v.color} />
-                <stop offset="100%" stopColor={v.dark} />
-              </radialGradient>
-            );
-          })}
-          <filter id="glow-select" x="-40%" y="-40%" width="180%" height="180%">
-            <feGaussianBlur stdDeviation="0.14" result="blur" />
-            <feMerge>
-              <feMergeNode in="blur" />
-              <feMergeNode in="SourceGraphic" />
-            </feMerge>
+          {/* 실물 3D 피규어 선명화 후광 필터 */}
+          <filter id="piece-pop" x="-30%" y="-30%" width="160%" height="160%">
+            <feDropShadow dx="0" dy="0" stdDeviation="0.06" floodColor="#ffffff" floodOpacity="0.85" />
+            <feDropShadow dx="0" dy="0.06" stdDeviation="0.08" floodColor="#000000" floodOpacity="0.95" />
           </filter>
         </defs>
 
-        {/* 1) 기본 헥스 타일 배경 */}
+        {/* 1) 실물 은하 섹터 타일 PNG 레이어 (수학적으로 검증된 회전 공식 적용) */}
+        {sectors.map((s) => (
+          <g
+            key={`sector-${s.sector}`}
+            transform={`translate(${s.cx.toFixed(3)}, ${s.cy.toFixed(3)}) rotate(${s.angleDeg})`}
+            pointerEvents="none"
+          >
+            <image
+              href={s.imgUrl}
+              x={-SECTOR_IMG_W / 2}
+              y={-SECTOR_IMG_H / 2}
+              width={SECTOR_IMG_W}
+              height={SECTOR_IMG_H}
+              preserveAspectRatio="none"
+            />
+          </g>
+        ))}
+
+        {/* 2) 투명 인터랙티브 헥스 히트박스 + 선택/가능 하이라이트 */}
         {hexes.map((hex) => {
           const c = displayedHexCenter(hex);
           const coord = hex.toString();
@@ -202,33 +234,33 @@ export function GalaxyMapStage({
           const isSelected = selectedCoord === coord;
           return (
             <g
-              key={`base-${coord}`}
+              key={`hit-${coord}`}
               onClick={() => handleHexClick(hex)}
               style={{ cursor: "pointer" }}
             >
               <polygon
-                points={hexPolygonPoints(c.x, c.y, 0.99)}
+                points={hexPolygonPoints(c.x, c.y, 0.97)}
                 fill={
                   isSelected
-                    ? "rgba(56, 189, 248, 0.24)"
+                    ? "rgba(56, 189, 248, 0.25)"
                     : isSelectable
-                      ? "rgba(52, 211, 153, 0.14)"
-                      : "rgba(12, 20, 44, 0.62)"
+                      ? "rgba(251, 191, 36, 0.14)"
+                      : "rgba(0, 0, 0, 0)"
                 }
                 stroke={
                   isSelected
                     ? "#38bdf8"
                     : isSelectable
                       ? "#fbbf24"
-                      : "rgba(148, 163, 184, 0.22)"
+                      : "rgba(255, 255, 255, 0.04)"
                 }
-                strokeWidth={isSelected ? 0.11 : isSelectable ? 0.08 : 0.032}
+                strokeWidth={isSelected ? 0.12 : isSelectable ? 0.085 : 0.02}
               />
             </g>
           );
         })}
 
-        {/* 2) 연방 연결선 레이어 */}
+        {/* 3) 연방 네온 연결선 레이어 */}
         {hexes.map((hex) => {
           const feds = hex.federations;
           if (!feds || feds.length === 0) return null;
@@ -245,9 +277,9 @@ export function GalaxyMapStage({
                     d={line.path}
                     fill="none"
                     stroke={line.color}
-                    strokeWidth={0.14}
+                    strokeWidth={0.16}
                     strokeLinecap="round"
-                    strokeOpacity={0.85}
+                    strokeOpacity={0.9}
                   />
                 ));
               })}
@@ -255,12 +287,11 @@ export function GalaxyMapStage({
           );
         })}
 
-        {/* 3) 행성 구체 + 건물 + 위성 + 가이아포머 */}
+        {/* 4) 동적 행성 토큰(가이아 변환/잃어버린 행성) + 실물 3D 입체 피규어 + 위성 */}
         {hexes.map((hex) => {
           const c = displayedHexCenter(hex);
           const coord = hex.toString();
           const planet = hex.data.planet;
-          const visual = planet !== Planet.Empty ? PLANET_VISUALS[planet] : undefined;
           const building = hex.data.building;
           const owner = hex.data.player !== undefined ? engine.players[hex.data.player] : undefined;
           const ownerColor = factionColor(owner?.faction);
@@ -268,6 +299,12 @@ export function GalaxyMapStage({
           const isAdditionalMine = hex.data.additionalMine !== undefined;
           const additionalOwner = isAdditionalMine ? engine.players[hex.data.additionalMine] : undefined;
           const satellites = (hex.data.federations ?? []).filter((pid) => !hex.colonizedBy(pid));
+          const isLostPlanet = planet === Planet.Lost;
+          // 초차원에서 가이아로 변환된 행성(또는 가이아포머 이후 가이아 행성)은 섹터 이미지의 보라색 위에 가이아 토큰을 덮어줌
+          const isDynamicGaia =
+            planet === Planet.Gaia &&
+            (hex.data.building === Building.GaiaFormer ||
+              !INITIAL_GAIA_SECTORS.has(hex.data.sector));
 
           return (
             <g
@@ -281,113 +318,128 @@ export function GalaxyMapStage({
                 <polygon
                   points={hexPolygonPoints(0, 0, 0.91)}
                   fill="none"
-                  stroke="#fbbf24"
-                  strokeWidth={0.075}
+                  stroke="#fde047"
+                  strokeWidth={0.08}
                   className="hex-selectable-ring"
                 />
               )}
 
-              {/* 행성 3D 구체 */}
-              {visual && (
-                <g>
-                  <circle
-                    cx={0}
-                    cy={0}
-                    r={visual.radius}
-                    fill={`url(#planet-grad-${planet})`}
-                    stroke={visual.borderColor}
-                    strokeWidth={0.045}
-                  />
-                  {/* 가이아 행성/초차원 행성 미묘한 대기광 */}
-                  {(planet === Planet.Gaia || planet === Planet.Transdim || planet === Planet.Lost) && (
-                    <circle
-                      cx={0}
-                      cy={0}
-                      r={visual.radius + 0.08}
-                      fill="none"
-                      stroke={planet === Planet.Gaia ? "#4ade80" : planet === Planet.Lost ? "#7dd3fc" : "#c084fc"}
-                      strokeWidth={0.03}
-                      strokeOpacity={0.55}
-                    />
-                  )}
-                </g>
+              {/* 잃어버린 행성 실물 토큰 */}
+              {isLostPlanet && (
+                <image
+                  href={LOST_PLANET_TOKEN_IMG}
+                  x={-0.66}
+                  y={-0.66}
+                  width={1.32}
+                  height={1.32}
+                  preserveAspectRatio="xMidYMid meet"
+                />
               )}
 
-              {/* 건물 렌더링 (공식 SVG) */}
+              {/* 동적 변환 가이아 행성 토큰 */}
+              {isDynamicGaia && (
+                <image
+                  href={GAIA_PLANET_TOKEN_IMG}
+                  x={-0.64}
+                  y={-0.64}
+                  width={1.28}
+                  height={1.28}
+                  preserveAspectRatio="xMidYMid meet"
+                />
+              )}
+
+              {/* 실물 3D 입체 건물 피규어 PNG */}
               {building && owner && (
                 <g>
-                  {/* 종족 소유권 광채 링 */}
                   <circle
                     cx={0}
                     cy={0}
-                    r={building === Building.GaiaFormer ? 0.36 : 0.48}
-                    fill="rgba(5, 8, 20, 0.65)"
+                    r={building === Building.GaiaFormer ? 0.34 : 0.49}
+                    fill="rgba(5, 8, 20, 0.35)"
                     stroke={ownerColor}
-                    strokeWidth={0.08}
+                    strokeWidth={0.09}
                   />
                   <image
-                    href={`./assets/buildings/${BUILDING_KO[building]?.svg ?? "mine.svg"}`}
-                    x={-0.36}
-                    y={-0.36}
-                    width={0.72}
-                    height={0.72}
+                    href={getPieceImageUrl(owner.faction, building)}
+                    x={-0.46}
+                    y={-0.5}
+                    width={0.92}
+                    height={0.92}
+                    filter="url(#piece-pop)"
+                    style={{ filter: "brightness(1.22)" }}
                     preserveAspectRatio="xMidYMid meet"
                   />
                 </g>
               )}
 
-              {/* 란티다 기생 광산 표시 */}
+              {/* 란티다 기생 광산 (실물 3D 피규어) */}
               {isAdditionalMine && additionalOwner && (
-                <g transform="translate(0.36, -0.34)">
+                <g transform="translate(0.42, -0.34)">
                   <circle
                     cx={0}
                     cy={0}
-                    r={0.22}
-                    fill={factionColor(additionalOwner.faction)}
-                    stroke="#0b1120"
-                    strokeWidth={0.04}
+                    r={0.26}
+                    fill="rgba(5, 8, 20, 0.65)"
+                    stroke={factionColor(additionalOwner.faction)}
+                    strokeWidth={0.055}
                   />
                   <image
-                    href="./assets/buildings/mine.svg"
-                    x={-0.14}
-                    y={-0.14}
-                    width={0.28}
-                    height={0.28}
+                    href={getPieceImageUrl(additionalOwner.faction, Building.Mine)}
+                    x={-0.21}
+                    y={-0.22}
+                    width={0.42}
+                    height={0.42}
+                    filter="url(#piece-pop)"
                   />
                 </g>
               )}
 
-              {/* 위성 점 표시 */}
+              {/* 실물 3D 위성 피규어 */}
               {satellites.length > 0 && (
                 <g>
                   {satellites.map((pid, idx) => {
                     const spl = engine.players[pid];
                     const angle = (idx / Math.max(1, satellites.length)) * Math.PI * 2;
-                    const dist = building ? 0.68 : 0.24;
+                    const dist = building ? 0.66 : 0.22;
                     return (
-                      <circle
+                      <g
                         key={`sat-${pid}-${idx}`}
-                        cx={Math.cos(angle) * dist}
-                        cy={Math.sin(angle) * dist}
-                        r={0.14}
-                        fill={factionColor(spl?.faction)}
-                        stroke="#ffffff"
-                        strokeWidth={0.035}
-                      />
+                        transform={`translate(${(Math.cos(angle) * dist).toFixed(3)}, ${(Math.sin(angle) * dist).toFixed(3)})`}
+                      >
+                        <circle
+                          cx={0}
+                          cy={0}
+                          r={0.18}
+                          fill="rgba(5,8,20,0.65)"
+                          stroke={factionColor(spl?.faction)}
+                          strokeWidth={0.04}
+                        />
+                        <image
+                          href={getPieceImageUrl(spl?.faction, "sat")}
+                          x={-0.16}
+                          y={-0.16}
+                          width={0.32}
+                          height={0.32}
+                          filter="url(#piece-pop)"
+                        />
+                      </g>
                     );
                   })}
                 </g>
               )}
 
-              {/* 미세 좌표 라벨 (행성이 있거나 선택 가능할 때만 은은하게 표시) */}
-              {(visual || isSelectable) && (
+              {/* 선택 가능 구역 미세 좌표 */}
+              {isSelectable && (
                 <text
                   x={0}
-                  y={0.82}
+                  y={0.83}
                   textAnchor="middle"
-                  fontSize={0.2}
-                  fontWeight={700}
-                  fill={isSelectable ? "#fde68a" : "rgba(226,232,240,0.52)"}
+                  fontSize={0.22}
+                  fontWeight={800}
+                  fill="#fef08a"
+                  stroke="rgba(5,8,20,0.9)"
+                  strokeWidth={0.05}
+                  paintOrder="stroke"
                   pointerEvents="none"
                 >
                   {coord}
@@ -413,7 +465,7 @@ export function GalaxyMapStage({
         <button
           className="gp-pill-btn"
           style={{ width: 34, height: 34, padding: 0, display: "flex", alignItems: "center", justifyContent: "center" }}
-          onClick={() => setZoom((z) => Math.min(2.6, Number((z + 0.35).toFixed(2))))}
+          onClick={() => setZoom((z) => Math.min(2.8, Number((z + 0.4).toFixed(2))))}
           aria-label="확대"
         >
           <ZoomIn size={15} />
@@ -421,7 +473,7 @@ export function GalaxyMapStage({
         <button
           className="gp-pill-btn"
           style={{ width: 34, height: 34, padding: 0, display: "flex", alignItems: "center", justifyContent: "center" }}
-          onClick={() => setZoom((z) => Math.max(0.85, Number((z - 0.35).toFixed(2))))}
+          onClick={() => setZoom((z) => Math.max(0.85, Number((z - 0.4).toFixed(2))))}
           aria-label="축소"
         >
           <ZoomOut size={15} />
@@ -446,12 +498,12 @@ export function GalaxyMapStage({
             position: "absolute",
             top: 10,
             left: 10,
-            background: "rgba(15, 23, 42, 0.86)",
-            border: "1px solid rgba(251, 191, 36, 0.55)",
+            background: "rgba(15, 23, 42, 0.88)",
+            border: "1px solid rgba(251, 191, 36, 0.65)",
             borderRadius: 999,
             padding: "4px 10px",
             fontSize: 10,
-            fontWeight: 700,
+            fontWeight: 800,
             color: "#fde68a",
             pointerEvents: "none",
             zIndex: 15,
