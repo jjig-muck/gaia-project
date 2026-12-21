@@ -67,14 +67,14 @@ export const FACTION_KO: Record<Faction, FactionKoInfo> = {
     planet: Planet.Desert,
     summary: "초기 광산 3개 · QIC 부자",
     passive: "초기 배치에서 광산 3개를 짓고 시작하며, 행성 의회 배치 시 추가 QIC를 얻습니다.",
-    piEffect: "행성 의회: 연방 결성 시 요구 파워가 7 → 6으로 감소, 파워 4 건물 1개 추가 혜택",
+    piEffect: "행성 의회: 매 라운드 QIC +1 수입, 연방 결성 요구 파워 7 → 6",
     asset: "xenos.jpg",
   },
   [Faction.Gleens]: {
     name: "글린",
     planet: Planet.Desert,
     summary: "가이아 행성 점수 · 점프 능력",
-    passive: "항해 2단계 대신 즉시 점프로 사거리를 확보하고, 가이아 행성 개척 시 +2점을 얻습니다(QIC 대신 크레딧/광석/지식 연방 보유).",
+    passive: "항해 1단계로 시작. 행성 의회 전에는 QIC 대신 광석을 얻고, 사거리·가이아 개척 비용을 QIC 대신 광석으로 낼 수 있음. 가이아 행성 개척 시 +2점",
     piEffect: "행성 의회: 특수 연방 타일(광석 1·지식 1·크레딧 2)을 즉시 획득",
     asset: "gleens.jpg",
   },
@@ -219,7 +219,7 @@ export const RESEARCH_KO: Record<
     name: "테라포밍",
     short: "테라",
     color: "#f59e0b",
-    steps: ["1삽 = 광석 3", "광석 +2", "1삽 = 광석 2", "1삽 = 광석 1 · 파워 3충전", "광석 +2", "연방 토큰 획득(2점 미만 조건)"],
+    steps: ["1삽 = 광석 3", "광석 +2", "1삽 = 광석 2", "1삽 = 광석 1 · 파워 3충전", "광석 +2", "보드 위 테라포밍 연방 토큰 즉시 획득"],
   },
   [ResearchField.Navigation]: {
     name: "항해",
@@ -495,6 +495,27 @@ const CONDITION_KO: Record<string, string> = {
   [Condition.GaiaFormer]: "포머당",
 };
 
+/** 보상/비용 문자열의 각 수량에 배수를 곱한 문자열 반환 (tech 등 비수량 토큰 포함 시 null) */
+export function scaleRewardString(raw: string, multiplier: number): string | null {
+  if (!raw || multiplier < 1) return null;
+  const parts = raw
+    .split(",")
+    .map((p) => p.trim())
+    .filter(Boolean);
+  if (parts.length === 0) return null;
+  const scaled: string[] = [];
+  for (const part of parts) {
+    const m = /^(\d*)([a-zA-Z->]+)$/.exec(part);
+    if (!m) return null;
+    const code = m[2];
+    if (!RESOURCE_KO[code] || code === "tech" || code === "fed") return null;
+    const base = m[1] ? Number(m[1]) : 1;
+    if (!Number.isFinite(base) || base <= 0) return null;
+    scaled.push(`${base * multiplier}${code}`);
+  }
+  return scaled.join(",");
+}
+
 /** "~" 또는 "3o,4c" 형식의 비용/보상 문자열을 한국어로 변환 */
 export function formatRewardStringKo(raw: string | undefined): string {
   if (!raw || raw === "~" || raw === "0") return "무료";
@@ -658,6 +679,9 @@ export const WARNING_KO: Record<string, string> = {
   "power-burn": "파워 소각 필요",
   "burn-power": "파워 소각 필요",
   "low-victory-points": "승점 부족 경고",
+  "federation-with-charged-tokens": "충전된 파워 토큰을 위성으로 소모",
+  "ambas-federation-without-pi": "행성 의회가 포함되지 않은 연방 (위치 교환 주의)",
+  "ambas-swap-into-federation": "연방에 속한 광산과 위치 교환",
 };
 
 export function formatWarningKo(w: string): string {

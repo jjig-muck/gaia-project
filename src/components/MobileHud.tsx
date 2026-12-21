@@ -1,9 +1,28 @@
 import { HelpCircle, Home, RotateCcw, Sparkles, Volume2, VolumeX } from "lucide-react";
-import Engine, { Phase } from "../gp-engine";
-import { FACTION_KO, PHASE_KO, SCORING_TILE_KO, SUBPHASE_KO } from "../data/gpKoDict";
+import Engine from "../gp-engine";
+import { FACTION_KO, PHASE_KO, SCORING_TILE_KO } from "../data/gpKoDict";
 import { getBeginnerCoachTip } from "../data/gpBeginnerGuide";
 import { factionColor } from "../utils/hexGeometry";
-import { getCurrentPlayer } from "../engine/gpSession";
+import { TurnStage, getCurrentPlayer, getTurnStage } from "../engine/gpSession";
+
+const STAGE_GUIDE_KO: Partial<Record<TurnStage, string>> = {
+  ended: "게임이 종료되었습니다! 최종 점수를 확인하세요.",
+  faction: "플레이할 종족을 선택하세요.",
+  setupBuild: "강조된 고향 행성을 탭하여 초기 건물을 배치하세요.",
+  setupBooster: "1라운드에 사용할 부스터 타일을 고르세요.",
+  before: "주요 행동 1회를 실행하거나 패스하세요.",
+  after: "자유 변환 후 [턴 종료] 버튼을 누르세요.",
+  research: "전진시킬 연구 트랙을 선택하세요.",
+  techTile: "획득할 기술 타일을 선택하세요.",
+  coverTech: "고급 기술로 덮을 기존 기본 기술을 선택하세요.",
+  fedTile: "연방 토큰을 선택하세요.",
+  buildMine: "광산을 지을 행성을 선택하세요.",
+  gaia: "가이아 단계 — 가이아 영역 토큰을 사용하거나 거절하세요.",
+  income: "수입 순서를 선택하세요.",
+  leech: "파워 충전 여부를 결정하세요.",
+  brainstone: "브레인스톤을 이동시킬 구역을 선택하세요.",
+  deadEnd: "이어서 진행할 선택지가 없습니다. 턴을 되돌리세요.",
+};
 
 interface MobileHudProps {
   engine: Engine;
@@ -38,15 +57,8 @@ export function MobileHud({
 
   const coachTip = beginnerMode ? getBeginnerCoachTip(engine) : null;
 
-  const guideText = engine.ended
-    ? "게임이 종료되었습니다! 최종 점수를 확인하세요."
-    : engine.phase === Phase.SetupFaction
-      ? "플레이할 종족을 선택하세요."
-      : engine.phase === Phase.SetupBuilding
-        ? "강조된 고향 행성을 탭하여 초기 광산을 건설하세요."
-        : engine.phase === Phase.SetupBooster
-          ? "이번 라운드에 사용할 부스터 타일을 고르세요."
-          : SUBPHASE_KO[engine.subPhase] ?? PHASE_KO[engine.phase];
+  const stage = getTurnStage(engine);
+  const guideText = STAGE_GUIDE_KO[stage] ?? PHASE_KO[engine.phase];
 
   const viewerPlayer = current && !current.isAutoma ? current : p0;
   const pdata = viewerPlayer?.data;

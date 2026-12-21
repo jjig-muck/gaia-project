@@ -7,6 +7,7 @@ import Engine, {
   Command,
   Faction,
   Federation,
+  Phase,
   TechTile,
 } from "../gp-engine";
 import {
@@ -16,9 +17,11 @@ import {
   FEDERATION_KO,
   TECH_TILE_KO,
   formatRewardStringKo,
+  formatWarningKo,
 } from "../data/gpKoDict";
 import { BOOSTER_BEGINNER_TIP } from "../data/gpBeginnerGuide";
 import { BOOSTER_IMG, FEDERATION_IMG, getAnyTechImgUrl } from "../data/gpRealAssets";
+import { findCommand } from "../engine/gpSession";
 import { factionColor } from "../utils/hexGeometry";
 
 interface DecisionModalProps {
@@ -42,7 +45,7 @@ export function DecisionModal({ engine, beginnerMode, command, onMove, onDismiss
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 15, fontWeight: 800 }}>
             <Sparkles size={16} color="#fbbf24" />
-            {titleForCommand(command)}
+            {titleForCommand(command, engine)}
           </div>
           {canDismiss && onDismiss && (
             <button
@@ -319,16 +322,27 @@ export function DecisionModal({ engine, beginnerMode, command, onMove, onDismiss
                 1) 연방 조합 선택 ({command.data.federations.length}개)
               </div>
               <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
-                {command.data.federations.map((fed, idx) => (
-                  <button
-                    key={`${fed.hexes}-${idx}`}
-                    className={`gp-pill-btn ${selectedFedIdx === idx ? "active" : ""}`}
-                    style={{ textAlign: "left", fontSize: 11 }}
-                    onClick={() => setSelectedFedIdx(idx)}
-                  >
-                    조합 #{idx + 1}: {fed.hexes}
-                  </button>
-                ))}
+                {command.data.federations.map((fed, idx) => {
+                  const newSatellites = (fed as typeof fed & { newSatellites?: number }).newSatellites ?? 0;
+                  return (
+                    <button
+                      key={`${fed.hexes}-${idx}`}
+                      className={`gp-pill-btn ${selectedFedIdx === idx ? "active" : ""}`}
+                      style={{ textAlign: "left", fontSize: 11, display: "flex", flexDirection: "column", gap: 2 }}
+                      onClick={() => setSelectedFedIdx(idx)}
+                    >
+                      <span>
+                        조합 #{idx + 1}: {fed.hexes}
+                        {newSatellites > 0 ? ` (위성 ${newSatellites}개 필요)` : ""}
+                      </span>
+                      {fed.warnings && fed.warnings.length > 0 && (
+                        <span style={{ fontSize: 10, color: "#fcd34d" }}>
+                          ⚠ {fed.warnings.map((w) => formatWarningKo(String(w))).join(" / ")}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
               </div>
               <div style={{ fontSize: 11, fontWeight: 700, color: "#6ee7b7", marginTop: 4 }}>
                 2) 연방 토큰 선택 & 결성 확정
@@ -398,6 +412,42 @@ export function DecisionModal({ engine, beginnerMode, command, onMove, onDismiss
             </>
           )}
 
+          {engine.phase === Phase.RoundGaia &&
+            (command.name === Command.Spend || command.name === Command.Decline) && (() => {
+              const spendCmd = findCommand(engine, Command.Spend);
+              const declineCmd = findCommand(engine, Command.Decline);
+              const isItars = engine.player(command.player)?.faction === Faction.Itars;
+              return (
+                <>
+                  <div style={{ fontSize: 11, color: "#cbd5e1" }}>
+                    {isItars
+                      ? "토큰 4개로 기술 타일 1개를 얻거나 거절하세요."
+                      : "가이아 영역 토큰을 모두 자원으로 바꿔야 다음 단계로 넘어갑니다."}
+                  </div>
+                  {spendCmd &&
+                    spendCmd.data.acts.map((act, idx) => (
+                      <button
+                        key={`gaia-${act.cost}-${act.income}-${idx}`}
+                        className="gp-emerald-btn"
+                        style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}
+                        onClick={() => onMove(`spend ${act.cost} for ${act.income}`)}
+                      >
+                        {formatRewardStringKo(act.cost)} → {formatRewardStringKo(act.income)}
+                      </button>
+                    ))}
+                  {declineCmd && declineCmd.data.offers[0] && (
+                    <button
+                      className="gp-pill-btn"
+                      style={{ padding: 10, textAlign: "center" }}
+                      onClick={() => onMove(`decline ${declineCmd.data.offers[0].offer}`)}
+                    >
+                      기술 타일 교환 안 함
+                    </button>
+                  )}
+                </>
+              );
+            })()}
+
           {engine.players.length > 0 &&
             command.name !== Command.ChooseFaction &&
             command.name !== Command.ChooseRoundBooster &&
@@ -408,7 +458,11 @@ export function DecisionModal({ engine, beginnerMode, command, onMove, onDismiss
             command.name !== Command.ChooseFederationTile &&
             command.name !== Command.FormFederation &&
             command.name !== Command.ChooseIncome &&
-            command.name !== Command.BrainStone && (
+            command.name !== Command.BrainStone &&
+            !(
+              engine.phase === Phase.RoundGaia &&
+              (command.name === Command.Spend || command.name === Command.Decline)
+            ) && (
               <div style={{ fontSize: 12, color: "#94a3b8" }}>
                 처리 대기 중인 명령: {command.name}
               </div>
@@ -419,7 +473,13 @@ export function DecisionModal({ engine, beginnerMode, command, onMove, onDismiss
   );
 }
 
-function titleForCommand(command: AvailableCommand): string {
+function titleForCommand(command: AvailableCommand, engine: Engine): string {
+  if (
+    engine.phase === Phase.RoundGaia &&
+    (command.name === Command.Spend || command.name === Command.Decline)
+  ) {
+    return "가이아 단계 — 가이아 영역 토큰 사용";
+  }
   switch (command.name) {
     case Command.ChooseFaction:
       return "종족 선택";

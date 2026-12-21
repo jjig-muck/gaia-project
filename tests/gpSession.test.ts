@@ -15,17 +15,19 @@ import {
   Planet,
   ResearchField,
   ScoringTile,
-  SubPhase,
   TechTile,
 } from "../src/gp-engine";
 import { AutomaDifficulty } from "../src/gp-engine/src/automa";
 import {
+  PendingTurn,
   applyPlayerMove,
   buildMoveString,
+  canEndTurn,
   createNewGpGame,
   deserializeGame,
   ensureAvailableCommands,
   findCommand,
+  getTurnStage,
   pickCompatibleAutomaFaction,
   serializeGame,
 } from "../src/engine/gpSession";
@@ -42,6 +44,7 @@ import {
   RESEARCH_KO,
   SCORING_TILE_KO,
   TECH_TILE_KO,
+  scaleRewardString,
 } from "../src/data/gpKoDict";
 import {
   ADV_TECH_IMG,
@@ -123,22 +126,26 @@ function testSoloSetupAndRound1Actions() {
   }
   assert.ok(moveBody, "1라운드 첫 턴에 실행 가능한 행동이 있어야 합니다.");
 
-  const res = applyPlayerMove(state, buildMoveString(state, moveBody!));
+  let pending: PendingTurn | null = null;
+  const res = applyPlayerMove(state, buildMoveString(state, moveBody!), pending);
   assert.equal(res.error, undefined, res.error);
   state = res.engine;
+  pending = res.pending;
 
   // AfterMove 단계면 턴 종료
-  if (state.subPhase === SubPhase.AfterMove) {
-    const endRes = applyPlayerMove(state, buildMoveString(state, "endturn"));
+  if (canEndTurn(state)) {
+    const endRes = applyPlayerMove(state, buildMoveString(state, "endturn"), pending);
     assert.equal(endRes.error, undefined, endRes.error);
     state = endRes.engine;
+    pending = endRes.pending;
+    assert.equal(pending, null);
   }
 
   // 라운드 패스 가능 여부 확인 후 2라운드 전환 검증
   const passCmd = findCommand(state, Command.Pass);
   if (passCmd) {
     const booster = passCmd.data.boosters[0];
-    const passRes = applyPlayerMove(state, buildMoveString(state, `pass ${booster}`));
+    const passRes = applyPlayerMove(state, buildMoveString(state, `pass ${booster}`), pending);
     assert.equal(passRes.error, undefined, passRes.error);
     state = passRes.engine;
     assert.ok(state.round >= 2, `패스 후 2라운드 이상이어야 합니다. 현재: ${state.round}`);
@@ -182,6 +189,7 @@ function testHotseat2PlayerSetup() {
 function testSpecialFactionAndFull6RoundsPass() {
   // 6라운드 동안 매 라운드 패스로 완주 검증 (엔진 종결 및 최종 점수 산출)
   let state = completeSetupSolo(Faction.Taklons, "full-6rounds-seed");
+  let pending: PendingTurn | null = null;
   for (let guard = 0; guard < 120 && !state.ended; guard++) {
     ensureAvailableCommands(state);
     const charge = findCommand(state, Command.ChargePower);
@@ -189,27 +197,32 @@ function testSpecialFactionAndFull6RoundsPass() {
     const pass = findCommand(state, Command.Pass);
     const tech = findCommand(state, Command.ChooseTechTile);
     const income = findCommand(state, Command.ChooseIncome);
+    const gaiaSpend = state.phase === Phase.RoundGaia ? findCommand(state, Command.Spend) : undefined;
 
     let body: string | undefined;
     if (brain) {
       body = `brainstone ${brain.data.choices[0].area}`;
+    } else if (gaiaSpend && gaiaSpend.data.acts.length > 0) {
+      const act = gaiaSpend.data.acts[0];
+      body = `spend ${act.cost} for ${act.income}`;
     } else if (charge) {
       body = `decline ${charge.data.offers[0].offer}`;
     } else if (tech) {
       body = `tech ${tech.data.tiles[0].pos}`;
     } else if (income) {
       body = `income ${income.data[0]}`;
-    } else if (state.subPhase === SubPhase.AfterMove) {
+    } else if (canEndTurn(state)) {
       body = "endturn";
     } else if (pass) {
       body = pass.data.boosters.length > 0 ? `pass ${pass.data.boosters[0]}` : "pass";
     } else {
-      throw new Error(`자동 진행 불가 상태: ${state.phase} / ${state.subPhase}`);
+      throw new Error(`자동 진행 불가 상태: ${state.phase} / ${getTurnStage(state)}`);
     }
 
-    const res = applyPlayerMove(state, buildMoveString(state, body));
+    const res = applyPlayerMove(state, buildMoveString(state, body), pending);
     assert.equal(res.error, undefined, res.error);
     state = res.engine;
+    pending = res.pending;
   }
 
   assert.equal(state.ended, true, "6라운드 완주 후 게임이 종료되어야 합니다.");
@@ -293,6 +306,78 @@ function testBeginnerCoachTips() {
   console.log("✔ 테스트 8 통과: 완전초보 실시간 코치 가이드 검증");
 }
 
+function testMultiStepTurns() {
+  // (a) 연구 전진 → pending 생성 & canEndTurn true → endturn 완료
+  const base = completeSetupSolo(Faction.Terrans, "audit-1");
+  const upCmd = findCommand(base, Command.UpgradeResearch);
+  assert.ok(upCmd && upCmd.data.tracks.length > 0);
+  const rUp = applyPlayerMove(base, buildMoveString(base, `up ${upCmd.data.tracks[0].field}`), null);
+  assert.equal(rUp.error, undefined, rUp.error);
+  assert.ok(rUp.pending, "연구 전진 직후 pending이 남아야 합니다.");
+  assert.equal(canEndTurn(rUp.engine), true, "연구 전진 직후 [턴 종료]가 활성화되어야 합니다.");
+  const rEndA = applyPlayerMove(rUp.engine, buildMoveString(rUp.engine, "endturn"), rUp.pending);
+  assert.equal(rEndA.error, undefined, rEndA.error);
+  assert.equal(rEndA.pending, null);
+  assert.equal(rEndA.engine.newTurn, true);
+
+  // (b) 파워 소각 → 연구 전진 → endturn 연속 누적 실행
+  const rBurn = applyPlayerMove(base, buildMoveString(base, "burn 1"), null);
+  assert.equal(rBurn.error, undefined, rBurn.error);
+  assert.ok(rBurn.pending);
+  const upAfterBurn = findCommand(rBurn.engine, Command.UpgradeResearch);
+  assert.ok(upAfterBurn && upAfterBurn.data.tracks.length > 0);
+  const rBurnUp = applyPlayerMove(
+    rBurn.engine,
+    buildMoveString(rBurn.engine, `up ${upAfterBurn.data.tracks[0].field}`),
+    rBurn.pending
+  );
+  assert.equal(rBurnUp.error, undefined, rBurnUp.error);
+  assert.ok(rBurnUp.pending);
+  const rEndB = applyPlayerMove(rBurnUp.engine, buildMoveString(rBurnUp.engine, "endturn"), rBurnUp.pending);
+  assert.equal(rEndB.error, undefined, rEndB.error);
+  assert.equal(rEndB.pending, null);
+  assert.equal(rEndB.engine.newTurn, true);
+
+  // (c) 보드 액션 power6 → buildMine 서브 단계 → 광산 건설 → endturn 완료
+  const base2 = completeSetupSolo(Faction.Terrans, "audit-2");
+  base2.players[0].data.power.area3 = 6;
+  base2.clearAvailableCommands();
+  ensureAvailableCommands(base2);
+  const rAct = applyPlayerMove(base2, buildMoveString(base2, "action power6"), null);
+  assert.equal(rAct.error, undefined, rAct.error);
+  assert.equal(getTurnStage(rAct.engine), "buildMine");
+  const buildOpt = findCommand(rAct.engine, Command.Build)?.data.buildings[0];
+  assert.ok(buildOpt, "power6 이후 건설 가능한 행성이 있어야 합니다.");
+  const rBuild = applyPlayerMove(
+    rAct.engine,
+    buildMoveString(rAct.engine, `build ${buildOpt.building} ${buildOpt.coordinates}`),
+    rAct.pending
+  );
+  assert.equal(rBuild.error, undefined, rBuild.error);
+  if (rBuild.pending) {
+    const rEndC = applyPlayerMove(rBuild.engine, buildMoveString(rBuild.engine, "endturn"), rBuild.pending);
+    assert.equal(rEndC.error, undefined, rEndC.error);
+    assert.equal(rEndC.pending, null);
+    assert.equal(rEndC.engine.newTurn, true);
+  }
+  console.log("✔ 테스트 9 통과: 멀티스텝 턴(up→endturn, burn→up→endturn, power6→build→endturn)");
+}
+
+function testTurnStageAndScaleReward() {
+  const r1 = completeSetupSolo(Faction.Terrans, "stage-test-1");
+  assert.equal(getTurnStage(r1), "before");
+  const upCmd = findCommand(r1, Command.UpgradeResearch);
+  assert.ok(upCmd);
+  const afterUp = applyPlayerMove(r1, buildMoveString(r1, `up ${upCmd.data.tracks[0].field}`), null);
+  assert.equal(afterUp.error, undefined, afterUp.error);
+  assert.equal(getTurnStage(afterUp.engine), "after");
+
+  assert.equal(scaleRewardString("1o,1c", 2), "2o,2c");
+  assert.equal(scaleRewardString("4tg", 1), "4tg");
+  assert.equal(scaleRewardString("tech", 2), null);
+  console.log("✔ 테스트 10 통과: getTurnStage 판별 및 scaleRewardString 배수 계산");
+}
+
 testAllFactionsAndDifficulties();
 testSoloSetupAndRound1Actions();
 testSerializeUndoDeterminism();
@@ -301,4 +386,6 @@ testSpecialFactionAndFull6RoundsPass();
 testKoreanDictionaryCoverage();
 testRealAssetsExist();
 testBeginnerCoachTips();
+testMultiStepTurns();
+testTurnStageAndScaleReward();
 console.log("\n=== 모든 가이아 프로젝트 세션 테스트 통과! ===");

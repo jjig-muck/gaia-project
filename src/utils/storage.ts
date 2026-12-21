@@ -3,6 +3,16 @@ const SAVE_KEY = "gp_mobile_save_v1";
 
 export type GameMode = "solo" | "hotseat";
 
+export interface SavedPendingTurn {
+  baseJson: string;
+  move: string;
+}
+
+export interface UndoEntry {
+  json: string;
+  pending: SavedPendingTurn | null;
+}
+
 export interface SavedGamePayload {
   version: 1;
   savedAt: number;
@@ -13,8 +23,10 @@ export interface SavedGamePayload {
   automaFaction?: string;
   /** 엔진 직렬화 상태(JSON 문자열) */
   engineJson: string;
-  /** 플레이어 수동 행동 이전 Undo 스냅샷 스택 (최근 15개) */
-  undoStack: string[];
+  /** 미완료 멀티스텝 턴 누적 정보 */
+  pendingTurn?: SavedPendingTurn | null;
+  /** 플레이어 수동 행동 이전 Undo 스냅샷 스택 (구버전 문자열 호환) */
+  undoStack: Array<string | UndoEntry>;
   /** 한국어 게임 로그 (최근 80개) */
   koLogs: string[];
 }

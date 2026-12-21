@@ -4,12 +4,37 @@ import Engine, {
   Faction,
   Phase,
   Player,
-  SubPhase,
   factionPlanet,
 } from "../gp-engine";
 import { AutomaDifficulty, automaFactions, nextAutomaMove } from "../gp-engine/src/automa";
 import { formatAutomaActionKo, formatLogEntryKo } from "../data/gpKoDict";
 import { GameMode } from "../utils/storage";
+
+export interface PendingTurn {
+  /** 첫 미완료 명령 실행 직전의 직렬화된 엔진 상태 */
+  baseJson: string;
+  /** 지금까지 `. `으로 이어붙인 누적 이동 문자열 */
+  move: string;
+}
+
+export type TurnStage =
+  | "faction"
+  | "setupBuild"
+  | "setupBooster"
+  | "before"
+  | "after"
+  | "research"
+  | "techTile"
+  | "coverTech"
+  | "fedTile"
+  | "buildMine"
+  | "gaia"
+  | "income"
+  | "leech"
+  | "deadEnd"
+  | "brainstone"
+  | "ended"
+  | "waiting";
 
 export interface CreateGameConfig {
   mode: GameMode;
@@ -19,10 +44,13 @@ export interface CreateGameConfig {
   automaDifficulty?: AutomaDifficulty;
   automaSeed?: string;
   layout?: "standard" | "balanced" | "xshape";
+  /** true이면 수입 단계의 파워 토큰/충전 순서를 직접 선택 */
+  manualIncome?: boolean;
 }
 
 export interface MoveResult {
   engine: Engine;
+  pending: PendingTurn | null;
   logs: string[];
   automaActions: string[];
   error?: string;
@@ -100,9 +128,9 @@ export function createNewGpGame(config: CreateGameConfig): MoveResult {
       factionVariant: "standard",
     });
 
-    // 인간 플레이어가 초기 수입을 직접 선택할 수 있도록 기본값은 수동, 단 설정이 편하게 유지
+    // 인간 플레이어 자동 수입 설정 (수동 모드 옵션 반영)
     engine.players[0].name = "플레이어";
-    engine.players[0].settings.autoIncome = true;
+    engine.players[0].settings.autoIncome = !config.manualIncome;
     engine.players[1].name = "오토마";
 
     logs.push("=== 가이아 프로젝트 솔로 게임 시작 ===");
@@ -117,7 +145,7 @@ export function createNewGpGame(config: CreateGameConfig): MoveResult {
     }
 
     ensureAvailableCommands(engine);
-    return { engine, logs, automaActions };
+    return { engine, pending: null, logs, automaActions };
   }
 
   // 2인 핫시트 모드
@@ -127,11 +155,11 @@ export function createNewGpGame(config: CreateGameConfig): MoveResult {
   });
   engine.players[0].name = "플레이어 1";
   engine.players[1].name = "플레이어 2";
-  engine.players[0].settings.autoIncome = true;
-  engine.players[1].settings.autoIncome = true;
+  engine.players[0].settings.autoIncome = !config.manualIncome;
+  engine.players[1].settings.autoIncome = !config.manualIncome;
   logs.push("=== 가이아 프로젝트 2인 핫시트 시작 ===");
   ensureAvailableCommands(engine);
-  return { engine, logs, automaActions };
+  return { engine, pending: null, logs, automaActions };
 }
 
 /**
@@ -191,12 +219,19 @@ export function runAutoTurns(engine: Engine): { logs: string[]; automaActions: s
 
     // AfterMove 단계에서 더 이상 가능한 자유 변환/특수 액션이 없으면 자동 턴 종료는 하지 않는다.
     // (사용자가 명시적으로 [턴 종료] 버튼을 눌러 실수/확인을 제어할 수 있게 함)
-    // 단, 오토마 직전 라운드 수입 등이 자동으로 끝난 상태라면 그냥 대기.
-    if (engine.phase === Phase.RoundIncome && engine.availableCommands.length === 1) {
-      const only = engine.availableCommands[0];
-      if (only.name === Command.ChooseIncome && only.data?.length === 1) {
-        engine.move(`${getActorPrefix(engine)} income ${only.data[0]}`);
-        continue;
+    if (engine.phase === Phase.RoundIncome) {
+      const hasChooseIncome = engine.availableCommands.some((c) => c.name === Command.ChooseIncome);
+      if (hasChooseIncome && currentPlayer && !currentPlayer.isAutoma && currentPlayer.settings.autoIncome) {
+        if (engine.autoMove()) {
+          continue;
+        }
+      }
+      if (engine.availableCommands.length === 1) {
+        const only = engine.availableCommands[0];
+        if (only.name === Command.ChooseIncome && only.data?.length === 1) {
+          engine.move(`${getActorPrefix(engine)} income ${only.data[0]}`);
+          continue;
+        }
       }
     }
 
@@ -207,37 +242,60 @@ export function runAutoTurns(engine: Engine): { logs: string[]; automaActions: s
   return { logs, automaActions };
 }
 
-/** 플레이어의 수동 커맨드를 실행하고 오토마 턴까지 이어서 진행 */
-export function applyPlayerMove(engine: Engine, moveStr: string): MoveResult {
+/** 플레이어의 수동 커맨드를 실행(멀티스텝 턴 누적 지원)하고 턴 완료 시 오토마 턴까지 진행 */
+export function applyPlayerMove(
+  engine: Engine,
+  moveStr: string,
+  pending: PendingTurn | null = null
+): MoveResult {
   const logs: string[] = [];
   const automaActions: string[] = [];
-  const prevLogLen = engine.advancedLog?.length ?? 0;
-  const prevRound = engine.round;
 
-  // 상태 훼손 방지를 위해 JSON 복제본 위에서 실행
-  const cloned = deserializeGame(serializeGame(engine));
+  const baseJson = pending?.baseJson ?? serializeGame(engine);
+  const fullMove = pending
+    ? `${pending.move}. ${moveStr.trim().replace(/^\S+\s+/, "")}`
+    : moveStr.trim();
+
+  // 상태 훼손 방지를 위해 턴 시작 기준 복제본 위에서 실행
+  const base = deserializeGame(baseJson);
+  const prevLogLen = base.advancedLog?.length ?? 0;
+  const prevRound = base.round;
+
   try {
-    cloned.move(moveStr);
+    base.move(fullMove);
+
     // 방금 추가된 엔진 로그 요약
-    const advLogs = cloned.advancedLog ?? [];
+    const advLogs = base.advancedLog ?? [];
     for (let i = prevLogLen; i < advLogs.length; i++) {
       const entry = advLogs[i];
-      const mStr = entry.move !== undefined ? cloned.moveHistory[entry.move] : undefined;
+      const mStr = entry.move !== undefined ? base.moveHistory[entry.move] : undefined;
       const ko = formatLogEntryKo(entry, mStr);
       if (ko) logs.push(ko);
     }
-    if (cloned.round !== prevRound && cloned.round > 0) {
-      const roundMsg = `=== ${cloned.round}라운드 시작 ===`;
+    if (base.round !== prevRound && base.round > 0) {
+      const roundMsg = `=== ${base.round}라운드 시작 ===`;
       if (!logs.includes(roundMsg)) logs.push(roundMsg);
     }
 
-    const autoRes = runAutoTurns(cloned);
+    // 턴이 아직 끝나지 않았으면(newTurn === false) 오토마를 돌리지 않고 pending으로 반환
+    if (!base.newTurn && !base.ended) {
+      ensureAvailableCommands(base);
+      return {
+        engine: base,
+        pending: { baseJson, move: fullMove },
+        logs,
+        automaActions,
+      };
+    }
+
+    const autoRes = runAutoTurns(base);
     logs.push(...autoRes.logs);
     automaActions.push(...autoRes.automaActions);
-    ensureAvailableCommands(cloned);
+    ensureAvailableCommands(base);
 
     return {
-      engine: cloned,
+      engine: base,
+      pending: null,
       logs,
       automaActions,
     };
@@ -245,11 +303,23 @@ export function applyPlayerMove(engine: Engine, moveStr: string): MoveResult {
     const msg = err instanceof Error ? err.message : String(err);
     return {
       engine,
+      pending,
       logs: [],
       automaActions: [],
       error: msg,
     };
   }
+}
+
+/** 저장된 엔진 JSON과 pending 턴 정보를 사용해 정확한 상태 복원 */
+export function restoreEngineWithPending(engineJson: string, pending?: PendingTurn | null): Engine {
+  if (pending && pending.baseJson && pending.move) {
+    const base = deserializeGame(pending.baseJson);
+    base.move(pending.move);
+    ensureAvailableCommands(base);
+    return base;
+  }
+  return deserializeGame(engineJson);
 }
 
 /** 커맨드 문자열을 생성하는 헬퍼 (현재 플레이어 접두어 자동 부여) */
@@ -270,10 +340,45 @@ export function deserializeGame(json: string): Engine {
   return engine;
 }
 
+/** 엔진의 availableCommands와 newTurn 기반으로 실제 턴 단계를 판별 (engine.subPhase는 고정값이므로 미사용) */
+export function getTurnStage(engine: Engine): TurnStage {
+  if (engine.ended) return "ended";
+  if (engine.phase === Phase.SetupFaction) return "faction";
+  if (engine.phase === Phase.SetupBuilding) return "setupBuild";
+  if (engine.phase === Phase.SetupBooster) return "setupBooster";
+
+  const cmds = ensureAvailableCommands(engine);
+  if (cmds.some((c) => c.name === Command.DeadEnd)) return "deadEnd";
+  if (engine.phase === Phase.RoundGaia) return "gaia";
+  if (engine.phase === Phase.RoundIncome) return "income";
+  if (engine.phase === Phase.RoundLeech || cmds.some((c) => c.name === Command.ChargePower)) {
+    return "leech";
+  }
+  if (cmds.some((c) => c.name === Command.EndTurn)) return "after";
+  if (cmds.some((c) => c.name === Command.ChooseTechTile)) return "techTile";
+  if (cmds.some((c) => c.name === Command.ChooseCoverTechTile)) return "coverTech";
+  if (cmds.some((c) => c.name === Command.ChooseFederationTile)) return "fedTile";
+  if (cmds.some((c) => c.name === Command.BrainStone)) return "brainstone";
+  if (cmds.length > 0 && cmds.every((c) => c.name === Command.UpgradeResearch)) return "research";
+
+  const buildSubCmds = new Set<Command>([
+    Command.Build,
+    Command.Spend,
+    Command.BurnPower,
+    Command.GaiaFormTransdim,
+    Command.PISwap,
+  ]);
+  if (!engine.newTurn && cmds.length > 0 && cmds.every((c) => buildSubCmds.has(c.name))) {
+    return "buildMine";
+  }
+
+  if (engine.phase === Phase.RoundMove && engine.newTurn) return "before";
+  return "waiting";
+}
+
 /** 현재가 플레이어가 자유 변환 후 턴 종료를 누를 수 있는 상태인지 확인 */
 export function canEndTurn(engine: Engine): boolean {
   if (engine.ended) return false;
-  if (engine.subPhase !== SubPhase.AfterMove) return false;
   return ensureAvailableCommands(engine).some((c) => c.name === Command.EndTurn);
 }
 
@@ -282,6 +387,13 @@ export function getActiveDecisionCommand(engine: Engine): AvailableCommand | und
   if (engine.ended) return undefined;
   const cmds = ensureAvailableCommands(engine);
   if (cmds.length === 0) return undefined;
+
+  if (engine.phase === Phase.RoundGaia) {
+    return (
+      cmds.find((c) => c.name === Command.Spend) ??
+      cmds.find((c) => c.name === Command.Decline)
+    );
+  }
 
   const modalPriority: Command[] = [
     Command.ChooseFaction,
@@ -298,11 +410,10 @@ export function getActiveDecisionCommand(engine: Engine): AvailableCommand | und
   for (const name of modalPriority) {
     const found = cmds.find((c) => c.name === name);
     if (found) {
-      // 라운드 행동 단계(BeforeMove)에서 FormFederation은 선택 사항이므로 모달 강제 팝업 제외
-      if (name === Command.FormFederation && engine.phase === Phase.RoundMove && engine.subPhase === SubPhase.BeforeMove) {
+      // 라운드 행동 단계 시작 시(newTurn === true) FormFederation은 선택 사항이므로 모달 강제 팝업 제외
+      if (name === Command.FormFederation && engine.phase === Phase.RoundMove && engine.newTurn) {
         continue;
       }
-      // BeforeMove에서는 Tech/Booster 등이 없으므로 안전
       return found;
     }
   }

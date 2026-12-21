@@ -2,10 +2,9 @@ import Engine, {
   Booster,
   Building,
   Command,
-  Phase,
-  SubPhase,
+  Faction,
 } from "../gp-engine";
-import { findCommand, getCurrentPlayer } from "../engine/gpSession";
+import { findCommand, getCurrentPlayer, getTurnStage } from "../engine/gpSession";
 import { SCORING_TILE_KO } from "./gpKoDict";
 
 export interface BeginnerCoachTip {
@@ -17,15 +16,27 @@ export interface BeginnerCoachTip {
 
 /** 현재 게임 상태를 분석해 완전초보 눈높이의 실시간 코치 가이드를 생성 */
 export function getBeginnerCoachTip(engine: Engine): BeginnerCoachTip {
-  if (engine.ended) {
+  const stage = getTurnStage(engine);
+  const player = getCurrentPlayer(engine);
+
+  if (stage === "ended") {
     return {
       badge: "게임 종료",
       title: "6라운드 우주 개척이 끝났습니다!",
-      detail: "최종 점수는 [현재 점수 + 최종 점수 타일 2종 + 남은 자원(3개당 1점)]의 합입니다.",
+      detail:
+        "최종 점수는 [현재 점수 + 최종 점수 타일 2종 + 연구 트랙 3단계 이상 한 칸당 4점 + 남은 자원(크레딧·광석·지식 3개당 1점)]의 합입니다.",
     };
   }
 
-  if (engine.phase === Phase.SetupFaction) {
+  if (stage === "deadEnd") {
+    return {
+      badge: "복구 필요",
+      title: "이어서 진행할 선택지가 없습니다",
+      detail: "실행한 행동의 후속 조건(지을 수 있는 행성 등)을 만족할 수 없어요. [이번 턴 처음으로 되돌리기]를 눌러 다시 선택하세요.",
+    };
+  }
+
+  if (stage === "faction") {
     return {
       badge: "셋업 1/3",
       title: "종족을 선택할 차례입니다",
@@ -33,16 +44,22 @@ export function getBeginnerCoachTip(engine: Engine): BeginnerCoachTip {
     };
   }
 
-  if (engine.phase === Phase.SetupBuilding) {
+  if (stage === "setupBuild") {
+    const setupCountText =
+      player?.faction === Faction.Ivits
+        ? "행성 의회 1개"
+        : player?.faction === Faction.Xenos
+          ? "광산 3개"
+          : "광산 2개";
     return {
       badge: "셋업 2/3",
-      title: "노란 테두리 고향 행성에 광산을 지으세요!",
-      detail: "같은 색깔의 고향 행성 2곳을 누르면 무료로 초기 광산이 건설됩니다. 서로 다른 종족이나 행성이 가까운 중앙 쪽이 연방 만들기 유리합니다.",
+      title: `노란 테두리 고향 행성에 ${setupCountText}를 배치하세요!`,
+      detail: `같은 색깔의 고향 행성에 무료로 ${setupCountText}를 배치하고 시작합니다. 다른 행성과 가까운 중앙 쪽이 연방 만들기 유리합니다.`,
       actionHint: "반짝이는 행성 탭 → [실행]",
     };
   }
 
-  if (engine.phase === Phase.SetupBooster) {
+  if (stage === "setupBooster") {
     return {
       badge: "셋업 3/3",
       title: "1라운드용 부스터 타일 1개를 고르세요",
@@ -50,7 +67,26 @@ export function getBeginnerCoachTip(engine: Engine): BeginnerCoachTip {
     };
   }
 
-  if (engine.phase === Phase.RoundLeech || findCommand(engine, Command.ChargePower)) {
+  if (stage === "income") {
+    return {
+      badge: "수입 단계",
+      title: "파워 토큰과 충전 순서를 직접 고르세요!",
+      detail: "토큰이 1구역에 적을 때는 [파워 토큰 추가]를 먼저 받으면 뒤따르는 충전이 더 많은 토큰을 3구역으로 올려줍니다.",
+    };
+  }
+
+  if (stage === "gaia") {
+    return {
+      badge: "가이아 단계",
+      title: "가이아 영역의 파워 토큰을 활용하세요!",
+      detail:
+        player?.faction === Faction.Itars
+          ? "아이타는 가이아 토큰 4개를 기술 타일 1장으로 교환하거나 거절할 수 있습니다."
+          : "테란은 가이아 영역의 파워 토큰을 모두 크레딧/광석/지식/QIC로 바꿔야 다음 단계로 진행됩니다.",
+    };
+  }
+
+  if (stage === "leech") {
     return {
       badge: "파워 충전",
       title: "상대 건물 덕분에 공짜로 파워를 얻을 수 있어요!",
@@ -58,7 +94,7 @@ export function getBeginnerCoachTip(engine: Engine): BeginnerCoachTip {
     };
   }
 
-  if (engine.subPhase === SubPhase.UpgradeResearch) {
+  if (stage === "research") {
     return {
       badge: "연구 상승",
       title: "올릴 연구 트랙을 선택하세요!",
@@ -66,23 +102,32 @@ export function getBeginnerCoachTip(engine: Engine): BeginnerCoachTip {
     };
   }
 
-  if (engine.subPhase === SubPhase.ChooseTechTile) {
+  if (stage === "techTile" || stage === "coverTech") {
     return {
       badge: "기술 획득",
-      title: "기술 타일 1장을 가져갈 차례입니다",
+      title: stage === "coverTech" ? "고급 기술로 덮을 기본 기술을 고르세요" : "기술 타일 1장을 가져갈 차례입니다",
       detail: "초보자에게는 매 라운드 자원을 주는 수입 타일(광석·파워, 지식·크레딧, 크레딧+4)이 가장 안정적입니다!",
     };
   }
 
-  if (engine.subPhase === SubPhase.ChooseFederationTile || engine.subPhase === SubPhase.RescoreFederationTile) {
+  if (stage === "fedTile") {
     return {
       badge: "연방 결성",
-      title: "파워 합계 7 이상 건물을 묶어 연방을 만드세요!",
-      detail: "연방 토큰은 큰 점수 + 자원을 한 번에 줍니다. QIC나 지식이 달린 초록 연방 토큰은 나중에 다시 점수화할 수도 있어 매우 강력합니다.",
+      title: "보상으로 받을 연방 토큰을 선택하세요!",
+      detail: "QIC나 지식이 달린 초록 연방 토큰은 나중에 다시 점수화할 수도 있어 매우 강력합니다.",
     };
   }
 
-  if (engine.subPhase === SubPhase.AfterMove) {
+  if (stage === "buildMine") {
+    return {
+      badge: "추가 건설",
+      title: "노란 테두리 행성에 광산을 지으세요!",
+      detail: "방금 실행한 보드/특수 액션의 효과로 할인된 건설을 진행 중입니다. 반짝이는 행성을 눌러 건설을 완료하세요.",
+      actionHint: "반짝이는 행성 탭",
+    };
+  }
+
+  if (stage === "after") {
     return {
       badge: "턴 마무리",
       title: "주요 행동 완료! 자유 변환 후 [턴 종료]를 누르세요",
@@ -92,7 +137,6 @@ export function getBeginnerCoachTip(engine: Engine): BeginnerCoachTip {
   }
 
   // RoundMove BeforeMove 상황별 추천
-  const player = getCurrentPlayer(engine);
   const pdata = player?.data;
   const fedCmd = findCommand(engine, Command.FormFederation);
   const researchCmd = findCommand(engine, Command.UpgradeResearch);

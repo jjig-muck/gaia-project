@@ -8,6 +8,7 @@ import {
   FEDERATION_KO,
   TECH_TILE_KO,
   formatRewardStringKo,
+  scaleRewardString,
 } from "../data/gpKoDict";
 import {
   BOOSTER_IMG,
@@ -140,18 +141,49 @@ export function FactionBoardSheet({
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
                 {spendCmd.data.acts
                   .filter((a) => !a.hide)
-                  .map((act, idx) => (
-                    <button
-                      key={`${act.cost}-${act.income}-${idx}`}
-                      className="gp-pill-btn"
-                      style={{ textAlign: "left", padding: "7px 9px", fontSize: 11 }}
-                      onClick={() => onFreeAction(act.cost, act.income)}
-                    >
-                      <span style={{ color: "#fda4af" }}>{formatRewardStringKo(act.cost)}</span>
-                      <span style={{ color: "#94a3b8" }}> → </span>
-                      <span style={{ color: "#6ee7b7" }}>{formatRewardStringKo(act.income)}</span>
-                    </button>
-                  ))}
+                  .map((act, idx) => {
+                    const maxN =
+                      Array.isArray(act.range) && act.range.length > 0
+                        ? Math.max(...act.range)
+                        : 1;
+                    const maxCost = maxN >= 2 ? scaleRewardString(act.cost, maxN) : null;
+                    const maxIncome = maxN >= 2 ? scaleRewardString(act.income, maxN) : null;
+                    const showMax = maxN >= 2 && !!maxCost && !!maxIncome;
+                    return (
+                      <div
+                        key={`${act.cost}-${act.income}-${idx}`}
+                        style={{ display: "flex", alignItems: "stretch", gap: 4 }}
+                      >
+                        <button
+                          className="gp-pill-btn"
+                          style={{ flex: 1, textAlign: "left", padding: "7px 8px", fontSize: 10.5, minWidth: 0 }}
+                          onClick={() => onFreeAction(act.cost, act.income)}
+                        >
+                          <span style={{ color: "#fda4af" }}>{formatRewardStringKo(act.cost)}</span>
+                          <span style={{ color: "#94a3b8" }}> → </span>
+                          <span style={{ color: "#6ee7b7" }}>{formatRewardStringKo(act.income)}</span>
+                        </button>
+                        {showMax && (
+                          <button
+                            className="gp-pill-btn"
+                            style={{
+                              padding: "0 7px",
+                              fontSize: 10,
+                              fontWeight: 800,
+                              borderColor: "rgba(52, 211, 153, 0.55)",
+                              color: "#6ee7b7",
+                              whiteSpace: "nowrap",
+                              flexShrink: 0,
+                            }}
+                            title={`최대 ${maxN}회 한 번에 변환`}
+                            onClick={() => onFreeAction(maxCost, maxIncome)}
+                          >
+                            ×{maxN}
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
               </div>
             </div>
           )}

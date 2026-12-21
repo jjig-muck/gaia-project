@@ -1,5 +1,5 @@
-import { Award, CheckCircle2, Compass, FlaskConical, Flag, Sparkles, User } from "lucide-react";
-import Engine, { Command, SubPhase } from "../gp-engine";
+import { Award, CheckCircle2, Compass, FlaskConical, Flag, RotateCcw, Sparkles, User } from "lucide-react";
+import Engine, { Command } from "../gp-engine";
 import { canEndTurn, ensureAvailableCommands, findCommand } from "../engine/gpSession";
 import { formatEventKo } from "../data/gpKoDict";
 import { sfxTap } from "../utils/soundFx";
@@ -9,6 +9,8 @@ export type DockTab = "map" | "research" | "faction" | "scoring";
 interface ActionDockProps {
   engine: Engine;
   activeTab: DockTab;
+  canCancelTurn: boolean;
+  onCancelTurn: () => void;
   onSelectTab: (tab: DockTab) => void;
   onTriggerPass: () => void;
   onTriggerFederation: () => void;
@@ -19,6 +21,8 @@ interface ActionDockProps {
 export function ActionDock({
   engine,
   activeTab,
+  canCancelTurn,
+  onCancelTurn,
   onSelectTab,
   onTriggerPass,
   onTriggerFederation,
@@ -49,7 +53,7 @@ export function ActionDock({
       }}
     >
       {/* 원탭 퀵 액션 바 */}
-      {(showEndTurn || canPass || fedCmd || (specialCmd && specialCmd.data.specialacts.length > 0)) && (
+      {(canCancelTurn || showEndTurn || canPass || fedCmd || (specialCmd && specialCmd.data.specialacts.length > 0)) && (
         <div
           className="gp-scroll"
           style={{
@@ -60,6 +64,29 @@ export function ActionDock({
             paddingBottom: 2,
           }}
         >
+          {canCancelTurn && (
+            <button
+              className="gp-pill-btn"
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 4,
+                padding: "7px 11px",
+                fontSize: 11,
+                borderColor: "rgba(148, 163, 184, 0.45)",
+                color: "#e2e8f0",
+                whiteSpace: "nowrap",
+                flexShrink: 0,
+              }}
+              onClick={() => {
+                sfxTap();
+                onCancelTurn();
+              }}
+            >
+              <RotateCcw size={12} /> 턴 취소
+            </button>
+          )}
+
           {showEndTurn && (
             <button
               className="gp-emerald-btn"
@@ -81,7 +108,7 @@ export function ActionDock({
             </button>
           )}
 
-          {fedCmd && engine.subPhase === SubPhase.BeforeMove && (
+          {fedCmd && engine.newTurn && (
             <button
               className="gp-gold-btn"
               style={{

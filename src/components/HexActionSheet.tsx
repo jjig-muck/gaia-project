@@ -17,6 +17,7 @@ interface HexActionSheetProps {
   hex: GaiaHex;
   beginnerMode: boolean;
   buildOptions: AvailableBuilding[];
+  piSwapCoords?: Set<string>;
   gaiaformOption?: AvailableHex;
   lostPlanetOption?: AvailableHex;
   onClose: () => void;
@@ -30,6 +31,7 @@ export function HexActionSheet({
   hex,
   beginnerMode,
   buildOptions,
+  piSwapCoords,
   gaiaformOption,
   lostPlanetOption,
   onClose,
@@ -118,13 +120,16 @@ export function HexActionSheet({
         {/* 가능한 건설 / 업그레이드 옵션 */}
         <div className="gp-scroll" style={{ overflowY: "auto", display: "flex", flexDirection: "column", gap: 8 }}>
           {buildOptions.map((opt, idx) => {
+            const isPiSwap = !!piSwapCoords?.has(opt.coordinates);
             const bInfo = BUILDING_KO[opt.building] ?? BUILDING_KO[Building.Mine];
-            const costText = formatRewardStringKo(opt.cost);
-            const actionLabel = opt.downgrade
-              ? `${bInfo.name}(으)로 강등`
-              : opt.upgrade
-                ? `${bInfo.name}(으)로 업그레이드`
-                : `${bInfo.name} 건설`;
+            const costText = isPiSwap ? "무료" : formatRewardStringKo(opt.cost);
+            const actionLabel = isPiSwap
+              ? "행성 의회 ↔ 이 광산 위치 교환"
+              : opt.downgrade
+                ? `${bInfo.name}(으)로 강등`
+                : opt.upgrade
+                  ? `${bInfo.name}(으)로 업그레이드`
+                  : `${bInfo.name} 건설`;
 
             return (
               <button

@@ -8,10 +8,10 @@ import Engine, {
   Faction,
   GaiaHex,
   ResearchField,
-  SubPhase,
 } from "./gp-engine";
 import { AutomaDifficulty } from "./gp-engine/src/automa";
 import {
+  PendingTurn,
   applyPlayerMove,
   buildMoveString,
   createNewGpGame,
@@ -19,12 +19,15 @@ import {
   ensureAvailableCommands,
   findCommand,
   getActiveDecisionCommand,
+  getTurnStage,
   makeRandomSeed,
+  restoreEngineWithPending,
   serializeGame,
 } from "./engine/gpSession";
 import {
   GameMode,
   SavedGamePayload,
+  UndoEntry,
   clearGameState,
   loadGameState,
   saveGameState,
@@ -53,6 +56,7 @@ import { FinalScoreModal } from "./components/FinalScoreModal";
 import { BeginnerGuideModal } from "./components/BeginnerGuideModal";
 
 const BEGINNER_MODE_KEY = "gp_beginner_mode_v1";
+const MANUAL_INCOME_KEY = "gp_manual_income_v1";
 
 function loadBeginnerMode(): boolean {
   try {
@@ -64,9 +68,23 @@ function loadBeginnerMode(): boolean {
   }
 }
 
+function loadManualIncome(): boolean {
+  try {
+    return localStorage.getItem(MANUAL_INCOME_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function normalizeUndoStack(raw: Array<string | UndoEntry> | undefined): UndoEntry[] {
+  if (!raw) return [];
+  return raw.map((item) => (typeof item === "string" ? { json: item, pending: null } : item));
+}
+
 export default function App() {
   const [savedGame, setSavedGame] = useState<SavedGamePayload | null>(() => loadGameState());
   const [engine, setEngine] = useState<Engine | null>(null);
+  const [pendingTurn, setPendingTurn] = useState<PendingTurn | null>(null);
   const [gameMeta, setGameMeta] = useState<{
     mode: GameMode;
     seed: string;
@@ -74,13 +92,14 @@ export default function App() {
     automaDifficulty?: string;
     automaFaction?: string;
   } | null>(null);
-  const [undoStack, setUndoStack] = useState<string[]>([]);
+  const [undoStack, setUndoStack] = useState<UndoEntry[]>([]);
   const [koLogs, setKoLogs] = useState<string[]>([]);
   const [activeTab, setActiveTab] = useState<DockTab>("map");
   const [selectedHex, setSelectedHex] = useState<GaiaHex | null>(null);
   const [manualModal, setManualModal] = useState<AvailableCommand | null>(null);
   const [soundOn, setSoundOn] = useState<boolean>(() => isSoundEnabled());
   const [beginnerMode, setBeginnerMode] = useState<boolean>(() => loadBeginnerMode());
+  const [manualIncome, setManualIncome] = useState<boolean>(() => loadManualIncome());
   const [guideOpen, setGuideOpen] = useState<boolean>(false);
   const [toast, setToast] = useState<ToastMessage | null>(null);
 
@@ -89,6 +108,18 @@ export default function App() {
       const next = !prev;
       try {
         localStorage.setItem(BEGINNER_MODE_KEY, next ? "1" : "0");
+      } catch {
+        // 무시
+      }
+      return next;
+    });
+  }, []);
+
+  const toggleManualIncome = useCallback(() => {
+    setManualIncome((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(MANUAL_INCOME_KEY, next ? "1" : "0");
       } catch {
         // 무시
       }
@@ -115,13 +146,14 @@ export default function App() {
       automaSeed: gameMeta.automaSeed,
       automaDifficulty: gameMeta.automaDifficulty,
       automaFaction: gameMeta.automaFaction,
-      engineJson: serializeGame(engine),
+      engineJson: pendingTurn ? pendingTurn.baseJson : serializeGame(engine),
+      pendingTurn,
       undoStack: undoStack.slice(-15),
       koLogs: koLogs.slice(-80),
     };
     saveGameState(payload);
     setSavedGame(payload);
-  }, [engine, gameMeta, undoStack, koLogs]);
+  }, [engine, pendingTurn, gameMeta, undoStack, koLogs]);
 
   // 새 게임 시작
   const handleStartNewGame = useCallback(
@@ -138,8 +170,10 @@ export default function App() {
         humanFaction: opts.humanFaction,
         automaFaction: opts.automaFaction,
         automaDifficulty: opts.automaDifficulty,
+        manualIncome,
       });
       setEngine(res.engine);
+      setPendingTurn(null);
       setGameMeta({
         mode: opts.mode,
         seed,
@@ -154,15 +188,17 @@ export default function App() {
       setManualModal(null);
       showToast(opts.mode === "solo" ? "솔로 게임을 시작했습니다!" : "2인 핫시트를 시작했습니다!", "success");
     },
-    [showToast]
+    [showToast, manualIncome]
   );
 
   // 저장된 게임 이어하기
   const handleResumeGame = useCallback(() => {
     if (!savedGame) return;
     try {
-      const restored = deserializeGame(savedGame.engineJson);
+      const savedPending = savedGame.pendingTurn ?? null;
+      const restored = restoreEngineWithPending(savedGame.engineJson, savedPending);
       setEngine(restored);
+      setPendingTurn(savedPending);
       setGameMeta({
         mode: savedGame.mode,
         seed: savedGame.seed,
@@ -170,7 +206,7 @@ export default function App() {
         automaDifficulty: savedGame.automaDifficulty,
         automaFaction: savedGame.automaFaction,
       });
-      setUndoStack(savedGame.undoStack ?? []);
+      setUndoStack(normalizeUndoStack(savedGame.undoStack));
       setKoLogs(savedGame.koLogs ?? []);
       setActiveTab("map");
       setSelectedHex(null);
@@ -189,13 +225,16 @@ export default function App() {
     showToast("저장된 게임을 삭제했습니다.", "info");
   }, [showToast]);
 
-  // 플레이어 커맨드 실행 공통 핸들러
+  // 플레이어 커맨드 실행 공통 핸들러 (멀티스텝 턴 누적 지원)
   const executeMove = useCallback(
     (body: string, kind: "build" | "research" | "fed" | "tap" = "tap") => {
       if (!engine) return;
-      const beforeJson = serializeGame(engine);
+      const snapshotEntry: UndoEntry = {
+        json: pendingTurn ? pendingTurn.baseJson : serializeGame(engine),
+        pending: pendingTurn,
+      };
       const fullMove = buildMoveString(engine, body);
-      const res = applyPlayerMove(engine, fullMove);
+      const res = applyPlayerMove(engine, fullMove, pendingTurn);
       if (res.error) {
         sfxError();
         showToast(`실행 불가: ${res.error}`, "error");
@@ -207,8 +246,9 @@ export default function App() {
       else if (kind === "fed") sfxFederation();
       else sfxTap();
 
-      setUndoStack((prev) => [...prev.slice(-14), beforeJson]);
+      setUndoStack((prev) => [...prev.slice(-14), snapshotEntry]);
       setEngine(res.engine);
+      setPendingTurn(res.pending);
       setKoLogs((prev) => [...prev, ...res.logs].slice(-80));
       setSelectedHex(null);
       setManualModal(null);
@@ -218,16 +258,34 @@ export default function App() {
         showToast(res.automaActions[res.automaActions.length - 1], "automa");
       }
     },
-    [engine, showToast]
+    [engine, pendingTurn, showToast]
   );
+
+  // 이번 턴 처음으로 되돌리기 (미완료 멀티스텝 턴 취소)
+  const handleCancelTurn = useCallback(() => {
+    if (!pendingTurn) return;
+    try {
+      const restored = deserializeGame(pendingTurn.baseJson);
+      setEngine(restored);
+      setPendingTurn(null);
+      setSelectedHex(null);
+      setManualModal(null);
+      sfxTap();
+      showToast("이번 턴을 처음으로 되돌렸습니다.", "info");
+    } catch {
+      sfxError();
+      showToast("턴 취소에 실패했습니다.", "error");
+    }
+  }, [pendingTurn, showToast]);
 
   // Undo 실행
   const handleUndo = useCallback(() => {
     if (undoStack.length === 0) return;
-    const prevJson = undoStack[undoStack.length - 1];
+    const prevEntry = undoStack[undoStack.length - 1];
     try {
-      const restored = deserializeGame(prevJson);
+      const restored = restoreEngineWithPending(prevEntry.json, prevEntry.pending);
       setEngine(restored);
+      setPendingTurn(prevEntry.pending);
       setUndoStack((prev) => prev.slice(0, -1));
       setSelectedHex(null);
       setManualModal(null);
@@ -248,13 +306,20 @@ export default function App() {
   }, [soundOn]);
 
   // 현재 선택 가능한 헥스 집합
-  const { selectableHexCoords, buildByCoord, gaiaByCoord, lostByCoord } = useMemo(() => {
+  const { selectableHexCoords, buildByCoord, gaiaByCoord, lostByCoord, piSwapCoords } = useMemo(() => {
     const coords = new Set<string>();
     const bMap = new Map<string, AvailableBuilding[]>();
     const gMap = new Map<string, AvailableHex>();
     const lMap = new Map<string, AvailableHex>();
+    const swapSet = new Set<string>();
     if (!engine) {
-      return { selectableHexCoords: coords, buildByCoord: bMap, gaiaByCoord: gMap, lostByCoord: lMap };
+      return {
+        selectableHexCoords: coords,
+        buildByCoord: bMap,
+        gaiaByCoord: gMap,
+        lostByCoord: lMap,
+        piSwapCoords: swapSet,
+      };
     }
 
     ensureAvailableCommands(engine);
@@ -285,19 +350,27 @@ export default function App() {
     if (piSwap) {
       for (const b of piSwap.data.buildings) {
         coords.add(b.coordinates);
+        swapSet.add(b.coordinates);
         const list = bMap.get(b.coordinates) ?? [];
         list.push(b);
         bMap.set(b.coordinates, list);
       }
     }
-    return { selectableHexCoords: coords, buildByCoord: bMap, gaiaByCoord: gMap, lostByCoord: lMap };
+    return {
+      selectableHexCoords: coords,
+      buildByCoord: bMap,
+      gaiaByCoord: gMap,
+      lostByCoord: lMap,
+      piSwapCoords: swapSet,
+    };
   }, [engine]);
 
-  // 자동 팝업 결정 모달 (수동 모달 우선)
+  // 현재 턴 단계 및 자동 팝업 결정 모달 (수동 모달 우선)
+  const turnStage = useMemo(() => (engine ? getTurnStage(engine) : "waiting"), [engine]);
   const autoDecision = useMemo(() => (engine ? getActiveDecisionCommand(engine) : undefined), [engine]);
   const activeDecision = manualModal ?? autoDecision;
-  const forceResearchSheet =
-    !!engine && !engine.ended && engine.subPhase === SubPhase.UpgradeResearch && !activeDecision;
+  const forceResearchSheet = !!engine && !engine.ended && turnStage === "research" && !activeDecision;
+  const isDeadEnd = !!engine && !engine.ended && turnStage === "deadEnd";
 
   // 로비 화면
   if (!engine) {
@@ -322,6 +395,8 @@ export default function App() {
           savedGame={savedGame}
           beginnerMode={beginnerMode}
           onToggleBeginnerMode={toggleBeginnerMode}
+          manualIncome={manualIncome}
+          onToggleManualIncome={toggleManualIncome}
           onOpenGuide={() => setGuideOpen(true)}
           onStartNewGame={handleStartNewGame}
           onResumeGame={handleResumeGame}
@@ -396,6 +471,8 @@ export default function App() {
       <ActionDock
         engine={engine}
         activeTab={activeTab}
+        canCancelTurn={!!pendingTurn}
+        onCancelTurn={handleCancelTurn}
         onSelectTab={(tab) => setActiveTab(tab)}
         onTriggerPass={() => {
           const passCmd = findCommand(engine, Command.Pass);
@@ -416,16 +493,13 @@ export default function App() {
           hex={selectedHex}
           beginnerMode={beginnerMode}
           buildOptions={buildByCoord.get(selectedHex.toString()) ?? []}
+          piSwapCoords={piSwapCoords}
           gaiaformOption={gaiaByCoord.get(selectedHex.toString())}
           lostPlanetOption={lostByCoord.get(selectedHex.toString())}
           onClose={() => setSelectedHex(null)}
           onBuild={(opt) => {
-            const cmdName = findCommand(engine, Command.PISwap)?.data.buildings.some(
-              (b) => b.coordinates === opt.coordinates
-            )
-              ? "swap-PI"
-              : "build";
-            if (cmdName === "swap-PI") {
+            const isPiSwap = piSwapCoords.has(opt.coordinates);
+            if (isPiSwap) {
               executeMove(`swap-PI ${opt.coordinates}`, "build");
             } else {
               executeMove(`build ${opt.building} ${opt.coordinates}`, "build");
@@ -490,6 +564,26 @@ export default function App() {
           }}
           onDismiss={() => setManualModal(null)}
         />
+      )}
+
+      {/* 막다른 길(DeadEnd) 복구 안내 시트 */}
+      {isDeadEnd && (
+        <div className="gp-sheet-backdrop">
+          <div className="gp-sheet" style={{ maxHeight: "48%" }}>
+            <div style={{ fontSize: 15, fontWeight: 800, color: "#fca5a5" }}>
+              진행할 수 없는 행동 (막다른 길)
+            </div>
+            <div style={{ fontSize: 12, color: "#cbd5e1", lineHeight: 1.55 }}>
+              이 행동은 이어서 진행할 선택지가 없습니다(예: 지을 수 있는 행성이 없음).
+            </div>
+            <button
+              className="gp-primary-btn"
+              onClick={() => (pendingTurn ? handleCancelTurn() : handleUndo())}
+            >
+              이번 턴 처음으로 되돌리기
+            </button>
+          </div>
+        </div>
       )}
 
       {/* 완전초보 5분 핵심 규칙서 모달 */}

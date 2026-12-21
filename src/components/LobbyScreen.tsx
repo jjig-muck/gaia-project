@@ -17,6 +17,8 @@ interface LobbyScreenProps {
   savedGame: SavedGamePayload | null;
   beginnerMode: boolean;
   onToggleBeginnerMode: () => void;
+  manualIncome: boolean;
+  onToggleManualIncome: () => void;
   onOpenGuide: () => void;
   onStartNewGame: (opts: {
     mode: GameMode;
@@ -40,6 +42,8 @@ export function LobbyScreen({
   savedGame,
   beginnerMode,
   onToggleBeginnerMode,
+  manualIncome,
+  onToggleManualIncome,
   onOpenGuide,
   onStartNewGame,
   onResumeGame,
@@ -206,6 +210,38 @@ export function LobbyScreen({
             {beginnerMode ? "ON" : "OFF"}
           </button>
         </div>
+      </div>
+
+      {/* 수입 순서 직접 선택 토글 (고급) */}
+      <div
+        className="gp-card"
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 8,
+          borderColor: manualIncome ? "rgba(192,132,252,0.5)" : "rgba(148,163,184,0.2)",
+          background: manualIncome ? "rgba(168,85,247,0.12)" : undefined,
+        }}
+      >
+        <div style={{ minWidth: 0 }}>
+          <div style={{ fontSize: 12, fontWeight: 800, color: manualIncome ? "#e9d5ff" : "#e2e8f0" }}>
+            ⚙ 수입 순서 직접 선택 (고급)
+          </div>
+          <div style={{ fontSize: 10, color: "#cbd5e1", marginTop: 1 }}>
+            파워 토큰 추가와 파워 충전 순서를 매 라운드 직접 결정
+          </div>
+        </div>
+        <button
+          className={manualIncome ? "gp-primary-btn" : "gp-pill-btn"}
+          style={{ padding: "6px 11px", fontSize: 11, borderRadius: 999, flexShrink: 0 }}
+          onClick={() => {
+            sfxTap();
+            onToggleManualIncome();
+          }}
+        >
+          {manualIncome ? "ON" : "OFF"}
+        </button>
       </div>
 
       {/* 모드 선택 */}
